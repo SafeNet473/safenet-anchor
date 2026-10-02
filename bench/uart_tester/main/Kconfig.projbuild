@@ -1,0 +1,25 @@
+menu "SafeNet UART tester"
+
+config TESTER_BAUD
+    int "UART baud rate"
+    default 115200
+
+config TESTER_PAYLOAD_LEN
+    int "Payload bytes per frame"
+    range 1 240
+    default 40
+
+config TESTER_PERIOD_MS
+    int "Frame period in ms (0 = flood, back-to-back)"
+    range 0 1000
+    default 10
+
+config TESTER_TX_GPIO
+    int "UART2 TX GPIO"
+    default 17
+
+config TESTER_RX_GPIO
+    int "UART2 RX GPIO"
+    default 16
+
+endmenu
