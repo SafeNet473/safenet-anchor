@@ -10,6 +10,7 @@
 #include <inttypes.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/queue.h"
 #include "driver/uart.h"
 #include "esp_timer.h"
 #include "esp_system.h"
@@ -33,6 +34,10 @@ static volatile uint32_t rtt_max;
 static uint64_t rtt_sum_us;
 static uint32_t hist[N_BINS];
 static TaskHandle_t tx_h, rx_h, stats_h;
+
+/* Driver-level error events: tell us whether bytes die in the ESP itself. */
+static QueueHandle_t uart_evq;
+static volatile uint32_t ev_fifo_ovf, ev_buf_full, ev_frame_err, ev_parity_err;
 
 static void tx_task(void *arg)
 {
@@ -130,6 +135,24 @@ static void rx_task(void *arg)
 	}
 }
 
+static void event_task(void *arg)
+{
+	uart_event_t ev;
+
+	for (;;) {
+		if (xQueueReceive(uart_evq, &ev, portMAX_DELAY) != pdTRUE) {
+			continue;
+		}
+		switch (ev.type) {
+		case UART_FIFO_OVF:    ev_fifo_ovf++;   break; /* HW FIFO overran: ISR too late */
+		case UART_BUFFER_FULL: ev_buf_full++;   break; /* driver ring buffer full */
+		case UART_FRAME_ERR:   ev_frame_err++;  break; /* bad stop bit: wire/baud issue */
+		case UART_PARITY_ERR:  ev_parity_err++; break;
+		default:               break;
+		}
+	}
+}
+
 static uint32_t p99_us(void)
 {
 	uint32_t total = 0, acc = 0;
@@ -195,6 +218,9 @@ static void stats_task(void *arg)
 		}
 		printf("rtt_us avg=%" PRIu32 " p99%s max=%" PRIu32 "\n",
 		       r ? (uint32_t)(rtt_sum_us / r) : 0, p99s, rtt_max);
+		printf("uart_ev fifo_ovf=%" PRIu32 " buf_full=%" PRIu32 " frame_err=%" PRIu32
+		       " parity_err=%" PRIu32 "\n",
+		       ev_fifo_ovf, ev_buf_full, ev_frame_err, ev_parity_err);
 		printf("cpu0=%.1f%% cpu1=%.1f%% heap_free=%" PRIu32 " heap_min=%" PRIu32 "\n",
 		       cpu0, cpu1, esp_get_free_heap_size(), esp_get_minimum_free_heap_size());
 		printf("stack_free_B tx=%u rx=%u stats=%u\n", tx_hw, rx_hw, stats_hw);
@@ -213,7 +239,7 @@ void app_main(void)
 		.flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
 		.source_clk = UART_SCLK_DEFAULT,
 	};
-	ESP_ERROR_CHECK(uart_driver_install(UART_PORT, 4096, 2048, 0, NULL, 0));
+	ESP_ERROR_CHECK(uart_driver_install(UART_PORT, 4096, 2048, 64, &uart_evq, 0));
 	ESP_ERROR_CHECK(uart_param_config(UART_PORT, &cfg));
 	ESP_ERROR_CHECK(uart_set_pin(UART_PORT, CONFIG_TESTER_TX_GPIO, CONFIG_TESTER_RX_GPIO,
 				     UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
@@ -228,5 +254,6 @@ void app_main(void)
 	 * TX and stats share core 0 with the UART ISR. */
 	xTaskCreatePinnedToCore(rx_task, "rx", 4096, NULL, 10, &rx_h, 1);
 	xTaskCreatePinnedToCore(tx_task, "tx", 4096, NULL, 9, &tx_h, 0);
+	xTaskCreatePinnedToCore(event_task, "uart_ev", 3072, NULL, 8, NULL, 1);
 	xTaskCreatePinnedToCore(stats_task, "stats", 4096, NULL, 2, &stats_h, 0);
 }
