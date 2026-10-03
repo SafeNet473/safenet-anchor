@@ -143,10 +143,11 @@ static uint32_t p99_us(void)
 	for (int i = 0; i < N_BINS; i++) {
 		acc += hist[i];
 		if (acc >= target) {
-			return (i + 1) * BIN_US; /* upper edge of bin */
+			/* Last bin collects everything >= 50 ms: no upper edge. */
+			return i == N_BINS - 1 ? UINT32_MAX : (i + 1) * BIN_US;
 		}
 	}
-	return N_BINS * BIN_US;
+	return UINT32_MAX;
 }
 
 static void stats_task(void *arg)
@@ -185,8 +186,15 @@ static void stats_task(void *arg)
 		printf("sent=%" PRIu32 " recv=%" PRIu32 " lost=%" PRIu32 " crc=%" PRIu32
 		       " trunc=%" PRIu32 " junk=%" PRIu32 " inflight=%" PRId32 "\n",
 		       sent, r, lost, crc_err, trunc, junk, (int32_t)(sent - r - lost));
-		printf("rtt_us avg=%" PRIu32 " p99<=%" PRIu32 " max=%" PRIu32 "\n",
-		       r ? (uint32_t)(rtt_sum_us / r) : 0, p99_us(), rtt_max);
+		uint32_t p99 = p99_us();
+		char p99s[16];
+		if (p99 == UINT32_MAX) {
+			snprintf(p99s, sizeof(p99s), ">%d", N_BINS * BIN_US);
+		} else {
+			snprintf(p99s, sizeof(p99s), "<=%" PRIu32, p99);
+		}
+		printf("rtt_us avg=%" PRIu32 " p99%s max=%" PRIu32 "\n",
+		       r ? (uint32_t)(rtt_sum_us / r) : 0, p99s, rtt_max);
 		printf("cpu0=%.1f%% cpu1=%.1f%% heap_free=%" PRIu32 " heap_min=%" PRIu32 "\n",
 		       cpu0, cpu1, esp_get_free_heap_size(), esp_get_minimum_free_heap_size());
 		printf("stack_free_B tx=%u rx=%u stats=%u\n", tx_hw, rx_hw, stats_hw);
