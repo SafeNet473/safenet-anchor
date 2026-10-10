@@ -1,0 +1,15 @@
+menu "SafeNet anchor (nRF)"
+
+config SN_ANCHOR_ID
+	int "Anchor ID (1-63)"
+	range 1 63
+	default 1
+
+config SN_ANCHOR_MIN_RSSI
+	int "Ignore wearable advertisements weaker than this (dBm)"
+	range -127 0
+	default -100
+
+endmenu
+
+source "Kconfig.zephyr"
