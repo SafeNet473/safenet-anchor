@@ -46,6 +46,7 @@ static const char *type_name(uint8_t t)
 	case SN_T_DETACH: return "DETACH";
 	case SN_T_ALERT:  return "ALERT";
 	case SN_T_CMD:    return "CMD";
+	case SN_T_SIGHTING: return "SIGHTING";
 	default:          return "?";
 	}
 }
@@ -66,6 +67,18 @@ static void handle_body(const uint8_t *b, size_t n)
 	}
 	n_ok++;
 	my_anchor_id = h.src_id;
+
+	if (h.type == SN_T_NRF_STATUS) {
+		/* Only for us: it tells us our anchor ID with no wearable around. */
+		if (h.len == sizeof(sn_nrf_status_t)) {
+			sn_nrf_status_t st;
+
+			memcpy(&st, b + sizeof(h), sizeof(st));
+			ESP_LOGD(TAG, "<- NRF_STATUS anchor=%u up=%" PRIu32 " heard=%u dropped=%u",
+				 h.src_id, st.uptime_s, st.adv_heard, st.link_dropped);
+		}
+		return;
+	}
 
 	if ((h.type == SN_T_ATTACH || h.type == SN_T_DETACH) && h.len == sizeof(sn_attach_t)) {
 		sn_attach_t a;

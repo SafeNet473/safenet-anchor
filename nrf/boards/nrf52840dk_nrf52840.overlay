@@ -1,0 +1,53 @@
+/* nRF52840 DK as an anchor. On the DK, P0.06/P0.08 are wired to the J-Link
+ * VCOM, so the ESP link (uart0, 1 Mbaud) moves to the Arduino D1/D0 pins
+ * (P1.02 TX / P1.01 RX) and the console moves to uart1 on the VCOM pins.
+ * This file replaces app.overlay for this board. */
+&pinctrl {
+	uart0_safenet_default: uart0_safenet_default {
+		group1 { psels = <NRF_PSEL(UART_TX, 1, 2)>; };
+		group2 { psels = <NRF_PSEL(UART_RX, 1, 1)>; bias-pull-up; };
+	};
+	uart0_safenet_sleep: uart0_safenet_sleep {
+		group1 {
+			psels = <NRF_PSEL(UART_TX, 1, 2)>, <NRF_PSEL(UART_RX, 1, 1)>;
+			low-power-enable;
+		};
+	};
+	uart1_console_default: uart1_console_default {
+		group1 { psels = <NRF_PSEL(UART_TX, 0, 6)>; };
+		group2 { psels = <NRF_PSEL(UART_RX, 0, 8)>; bias-pull-up; };
+	};
+	uart1_console_sleep: uart1_console_sleep {
+		group1 {
+			psels = <NRF_PSEL(UART_TX, 0, 6)>, <NRF_PSEL(UART_RX, 0, 8)>;
+			low-power-enable;
+		};
+	};
+};
+
+/ {
+	chosen {
+		zephyr,console = &uart1;
+		zephyr,shell-uart = &uart1;
+		zephyr,uart-mcumgr = &uart1;
+		zephyr,bt-mon-uart = &uart1;
+		zephyr,bt-c2h-uart = &uart1;
+	};
+};
+
+&uart0 {
+	status = "okay";
+	current-speed = <1000000>;
+	/delete-property/ hw-flow-control;
+	pinctrl-0 = <&uart0_safenet_default>;
+	pinctrl-1 = <&uart0_safenet_sleep>;
+	pinctrl-names = "default", "sleep";
+};
+
+&uart1 {
+	status = "okay";
+	current-speed = <115200>;
+	pinctrl-0 = <&uart1_console_default>;
+	pinctrl-1 = <&uart1_console_sleep>;
+	pinctrl-names = "default", "sleep";
+};

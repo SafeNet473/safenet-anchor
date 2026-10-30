@@ -1,47 +1,47 @@
 /* SafeNet anchor, nRF52840 side.
  *
- * Scans for SafeNet wearables (manufacturer data with SN_COMPANY_ID and an ID
- * in the wearable range), connects straight from the advertisement it just
- * received, and tells the ESP over UART:
- *   SN_T_ATTACH {wearable_id, conn_cnt, rssi} on connect
- *   SN_T_DETACH {same}                         on disconnect
- *   SN_T_ALERT  {wearable_id, kind, event_seq, rssi} when a wearable's
- *               advertised event_seq changes (fall / SOS)
- * The ESP forwards these through the mesh to the root.
+ * Scans for SafeNet wearables all the time (sn_scan) and never connects, so
+ * every anchor in range hears the same wearable. Tells the ESP over UART:
+ *   SN_T_SIGHTING   one per wearable heard, every SN_SIGHT_WINDOW_MS; this is
+ *                   also the presence heartbeat: no sighting = not heard
+ *   SN_T_ALERT      {wearable_id, kind, event_seq, rssi} when a wearable's
+ *                   advertised event_seq changes (fall / SOS)
+ *   SN_T_NRF_STATUS every SN_NRF_STATUS_MS, so the ESP knows our anchor ID and
+ *                   that we're alive even with no wearable around
+ * The ESP forwards all but NRF_STATUS through the mesh to the root.
  *
- * LED (P0.15): short blink every 2 s while scanning, solid while connected. */
+ * LED (P0.15): solid while a wearable was heard in the last window, short
+ * blink every 2 s otherwise. */
 #include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/bluetooth/bluetooth.h>
-#include <zephyr/bluetooth/conn.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/logging/log.h>
 
 #include "safenet_proto.h"
 #include "sn_link.h"
+#include "sn_scan.h"
+#include "sn_sightings.h"
 
 LOG_MODULE_REGISTER(anchor, LOG_LEVEL_INF);
 
 static const struct device *uart = DEVICE_DT_GET(DT_NODELABEL(uart0));
 static const struct gpio_dt_spec led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
 
-static struct bt_conn *wear_conn;
-static sn_attach_t pending; /* from the advertisement we are connecting from */
-static sn_attach_t cur;     /* the wearable currently connected */
-
 /* ---- UART to the ESP ---------------------------------------------------- */
 
-#define EVT_MAX MAX(sizeof(sn_attach_t), sizeof(sn_alert_t))
+#define EVT_MAX MAX(MAX(sizeof(sn_sighting_t), sizeof(sn_alert_t)), sizeof(sn_nrf_status_t))
 
 struct sn_evt {
 	uint8_t type;
 	uint8_t len;
 	uint8_t body[EVT_MAX];
 };
-K_MSGQ_DEFINE(evt_q, sizeof(struct sn_evt), 8, 4);
+K_MSGQ_DEFINE(evt_q, sizeof(struct sn_evt), SN_SIGHT_MAX_WEARABLES + 4, 4);
+static uint32_t n_dropped;
 static K_SEM_DEFINE(tx_done, 0, 1);
 
 static void uart_cb(const struct device *dev, struct uart_event *evt, void *user_data)
@@ -82,12 +82,14 @@ static void send_evt(const struct sn_evt *e)
 		LOG_WRN("-> ALERT wearable=%u kind=%u event_seq=%u rssi=%d seq=%u (%u B)",
 			al->wearable_id, al->kind, sys_le16_to_cpu(al->event_seq), al->rssi,
 			seq, n);
-	} else {
-		const sn_attach_t *a = (const sn_attach_t *)e->body;
+	} else if (e->type == SN_T_SIGHTING) {
+		const sn_sighting_t *s = (const sn_sighting_t *)e->body;
 
-		LOG_INF("-> %s wearable=%u conn_cnt=%u rssi=%d seq=%u (%u B)",
-			e->type == SN_T_ATTACH ? "ATTACH" : "DETACH", a->wearable_id,
-			sys_le16_to_cpu(a->conn_cnt), a->rssi, seq, n);
+		LOG_INF("-> SIGHTING wearable=%u avg=%d max=%d n=%u event_seq=%u seq=%u",
+			s->wearable_id, s->rssi_avg, s->rssi_max, s->n_heard,
+			sys_le16_to_cpu(s->event_seq), seq);
+	} else {
+		LOG_DBG("-> type %u seq=%u (%u B)", e->type, seq, n);
 	}
 	LOG_HEXDUMP_DBG(frame, n, "frame");
 	seq++;
@@ -111,13 +113,12 @@ static void queue_evt(uint8_t type, const void *body, uint8_t len)
 
 	memcpy(e.body, body, len);
 	if (k_msgq_put(&evt_q, &e, K_NO_WAIT)) {
+		n_dropped++;
 		LOG_WRN("event queue full, dropped type %u", type);
 	}
 }
 
-/* ---- BLE: scan, filter, connect ----------------------------------------- */
-
-static void scan_start(void);
+/* ---- BLE: scan only, one sighting per wearable per window --------------- */
 
 /* Last event_seq seen per wearable. The first sighting only sets the
  * baseline: an old event must not alert again after an anchor reboot. */
@@ -127,129 +128,25 @@ struct last_event {
 };
 static struct last_event last_event[256];
 
-static void check_event(const sn_adv_t *adv, int8_t rssi)
+/* BT RX thread. */
+static void on_heard(const struct sn_heard *h)
 {
-	uint16_t seq = sys_le16_to_cpu(adv->event_seq);
-	struct last_event *le = &last_event[adv->wearable_id];
+	struct last_event *le = &last_event[h->wearable_id];
 
-	if (le->known && le->seq != seq) {
+	if (le->known && le->seq != h->event_seq) {
 		sn_alert_t al = {
-			.wearable_id = adv->wearable_id,
-			.kind = adv->event_kind,
-			.event_seq = adv->event_seq,
-			.rssi = rssi,
+			.wearable_id = h->wearable_id,
+			.kind = h->event_kind,
+			.event_seq = sys_cpu_to_le16(h->event_seq),
+			.rssi = h->rssi,
 		};
 
 		queue_evt(SN_T_ALERT, &al, sizeof(al));
 	}
 	le->known = true;
-	le->seq = seq;
+	le->seq = h->event_seq;
+	sn_sightings_add(h);
 }
-
-static bool parse_ad(struct bt_data *d, void *user_data)
-{
-	sn_adv_t *adv = user_data;
-
-	if (d->type == BT_DATA_MANUFACTURER_DATA && d->data_len == sizeof(sn_adv_t)) {
-		memcpy(adv, d->data, sizeof(*adv));
-		return false; /* stop parsing */
-	}
-	return true;
-}
-
-static void device_found(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
-			 struct net_buf_simple *ad)
-{
-	sn_adv_t adv = {0};
-	int err;
-
-	if (wear_conn || type != BT_GAP_ADV_TYPE_ADV_IND || rssi < CONFIG_SN_ANCHOR_MIN_RSSI) {
-		return;
-	}
-	bt_data_parse(ad, parse_ad, &adv);
-	if (sys_le16_to_cpu(adv.company) != SN_COMPANY_ID ||
-	    adv.wearable_id < SN_ID_WEAR_MIN || adv.wearable_id > SN_ID_WEAR_MAX) {
-		return; /* not a SafeNet wearable: never connect */
-	}
-	check_event(&adv, rssi);
-
-	if (bt_le_scan_stop()) {
-		return;
-	}
-	/* conn_cnt comes from this very advertisement, never a cached one. */
-	pending = (sn_attach_t){
-		.wearable_id = adv.wearable_id,
-		.conn_cnt = adv.conn_cnt,
-		.rssi = rssi,
-	};
-	LOG_INF("wearable %u seen (conn_cnt=%u, %d dBm), connecting", adv.wearable_id,
-		sys_le16_to_cpu(adv.conn_cnt), rssi);
-
-	err = bt_conn_le_create(addr, BT_CONN_LE_CREATE_CONN, BT_LE_CONN_PARAM_DEFAULT,
-				&wear_conn);
-	if (err) {
-		LOG_WRN("create conn: %d", err);
-		wear_conn = NULL;
-		scan_start();
-	}
-}
-
-static void scan_work_handler(struct k_work *work)
-{
-	int err = bt_le_scan_start(BT_LE_SCAN_PASSIVE, device_found);
-
-	if (err && err != -EALREADY) {
-		LOG_ERR("scan start: %d", err);
-		return;
-	}
-	LOG_INF("scanning");
-}
-static K_WORK_DEFINE(scan_work, scan_work_handler);
-
-static void scan_start(void)
-{
-	k_work_submit(&scan_work);
-}
-
-static void connected(struct bt_conn *conn, uint8_t err)
-{
-	if (conn != wear_conn) {
-		return;
-	}
-	if (err) {
-		/* Wearable vanished or the attempt timed out; recycled() rescans. */
-		LOG_WRN("connect failed: 0x%02x", err);
-		bt_conn_unref(wear_conn);
-		wear_conn = NULL;
-		return;
-	}
-	cur = pending;
-	LOG_INF("connected to wearable %u", cur.wearable_id);
-	queue_evt(SN_T_ATTACH, &cur, sizeof(cur));
-}
-
-static void disconnected(struct bt_conn *conn, uint8_t reason)
-{
-	if (conn != wear_conn) {
-		return;
-	}
-	LOG_INF("wearable %u disconnected (reason 0x%02x)", cur.wearable_id, reason);
-	queue_evt(SN_T_DETACH, &cur, sizeof(cur));
-	bt_conn_unref(wear_conn);
-	wear_conn = NULL;
-}
-
-/* Connection slot free again: back to scanning. */
-static void recycled(void)
-{
-	scan_start();
-}
-
-BT_CONN_CB_DEFINE(conn_cb) = {
-	.connected = connected,
-	.disconnected = disconnected,
-	.recycled = recycled,
-};
 
 int main(void)
 {
@@ -268,17 +165,38 @@ int main(void)
 		return 0;
 	}
 	LOG_INF("SafeNet anchor %d ready", CONFIG_SN_ANCHOR_ID);
-	scan_start();
+	sn_scan_start(on_heard);
+
+	/* Status at boot, then every SN_NRF_STATUS_MS. */
+	int64_t next_status = k_uptime_get();
+	int64_t next_window = k_uptime_get() + SN_SIGHT_WINDOW_MS;
+	uint32_t blink = 0;
 
 	while (1) {
-		if (wear_conn) {
-			gpio_pin_set_dt(&led, 1);
-			k_sleep(K_MSEC(500));
-		} else {
-			gpio_pin_set_dt(&led, 1);
+		if (k_uptime_get() >= next_status) {
+			sn_nrf_status_t st = {
+				.uptime_s = sys_cpu_to_le32((uint32_t)(k_uptime_get() / 1000)),
+				.adv_heard = sys_cpu_to_le16((uint16_t)sn_scan_heard()),
+				.link_dropped = sys_cpu_to_le16((uint16_t)n_dropped),
+			};
+
+			queue_evt(SN_T_NRF_STATUS, &st, sizeof(st));
+			next_status += SN_NRF_STATUS_MS;
+		}
+
+		k_sleep(K_TIMEOUT_ABS_MS(next_window));
+		next_window += SN_SIGHT_WINDOW_MS;
+
+		sn_sighting_t s[SN_SIGHT_MAX_WEARABLES];
+		size_t n = sn_sightings_take(s, ARRAY_SIZE(s));
+
+		for (size_t i = 0; i < n; i++) {
+			queue_evt(SN_T_SIGHTING, &s[i], sizeof(s[i]));
+		}
+		gpio_pin_set_dt(&led, n > 0 || (blink++ % 2) == 0);
+		if (n == 0) {
 			k_sleep(K_MSEC(50));
 			gpio_pin_set_dt(&led, 0);
-			k_sleep(K_MSEC(1950));
 		}
 	}
 }
