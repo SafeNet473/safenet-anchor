@@ -8,7 +8,8 @@
  *                   advertised event_seq changes (fall / SOS)
  *   SN_T_NRF_STATUS every SN_NRF_STATUS_MS, so the ESP knows our anchor ID and
  *                   that we're alive even with no wearable around
- * The ESP forwards all but NRF_STATUS through the mesh to the root.
+ * The ESP forwards all but NRF_STATUS through the mesh to the root. It also
+ * delivers the root's VOICE_* messages here.
  *
  * LED (P0.15): solid while a wearable was heard in the last window, short
  * blink every 2 s otherwise. */
@@ -16,106 +17,79 @@
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
-#include <zephyr/drivers/uart.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/logging/log.h>
 
 #include "safenet_proto.h"
-#include "sn_link.h"
+#include "sn_esp_link.h"
 #include "sn_scan.h"
 #include "sn_sightings.h"
+#if defined(CONFIG_SN_VOICE_LOOPBACK)
+#include "sn_voice.h"
+#endif
 
 LOG_MODULE_REGISTER(anchor, LOG_LEVEL_INF);
 
-static const struct device *uart = DEVICE_DT_GET(DT_NODELABEL(uart0));
 static const struct gpio_dt_spec led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
 
 /* ---- UART to the ESP ---------------------------------------------------- */
 
-#define EVT_MAX MAX(MAX(sizeof(sn_sighting_t), sizeof(sn_alert_t)), sizeof(sn_nrf_status_t))
-
-struct sn_evt {
-	uint8_t type;
-	uint8_t len;
-	uint8_t body[EVT_MAX];
-};
-K_MSGQ_DEFINE(evt_q, sizeof(struct sn_evt), SN_SIGHT_MAX_WEARABLES + 4, 4);
-static uint32_t n_dropped;
-static K_SEM_DEFINE(tx_done, 0, 1);
-
-static void uart_cb(const struct device *dev, struct uart_event *evt, void *user_data)
-{
-	if (evt->type == UART_TX_DONE || evt->type == UART_TX_ABORTED) {
-		k_sem_give(&tx_done);
-	}
-}
-
-static void send_evt(const struct sn_evt *e)
-{
-	static uint16_t seq;
-	/* EasyDMA reads from RAM until TX_DONE: keep the frame static. */
-	static uint8_t frame[SN_LINK_FRAME_MAX(sizeof(sn_hdr_t) + EVT_MAX)];
-	uint8_t body[sizeof(sn_hdr_t) + EVT_MAX];
-	sn_hdr_t h = {
-		.ver = SN_PROTO_VER,
-		.src_id = CONFIG_SN_ANCHOR_ID,
-		.dest_id = SN_ID_ROOT,
-		.type = e->type,
-		.seq = sys_cpu_to_le16(seq),
-		.len = e->len,
-	};
-
-	memcpy(body, &h, sizeof(h));
-	memcpy(body + sizeof(h), e->body, e->len);
-
-	size_t n = sn_link_pack(body, sizeof(h) + e->len, frame);
-	int err = uart_tx(uart, frame, n, SYS_FOREVER_US);
-
-	if (err || k_sem_take(&tx_done, K_MSEC(50))) {
-		LOG_ERR("uart tx failed (%d)", err);
-		return;
-	}
-	if (e->type == SN_T_ALERT) {
-		const sn_alert_t *al = (const sn_alert_t *)e->body;
-
-		LOG_WRN("-> ALERT wearable=%u kind=%u event_seq=%u rssi=%d seq=%u (%u B)",
-			al->wearable_id, al->kind, sys_le16_to_cpu(al->event_seq), al->rssi,
-			seq, n);
-	} else if (e->type == SN_T_SIGHTING) {
-		const sn_sighting_t *s = (const sn_sighting_t *)e->body;
-
-		LOG_INF("-> SIGHTING wearable=%u avg=%d max=%d n=%u event_seq=%u seq=%u",
-			s->wearable_id, s->rssi_avg, s->rssi_max, s->n_heard,
-			sys_le16_to_cpu(s->event_seq), seq);
-	} else {
-		LOG_DBG("-> type %u seq=%u (%u B)", e->type, seq, n);
-	}
-	LOG_HEXDUMP_DBG(frame, n, "frame");
-	seq++;
-}
-
-/* BT callbacks only queue; this thread does the (blocking) UART work. */
-static void tx_thread(void)
-{
-	struct sn_evt e;
-
-	while (1) {
-		k_msgq_get(&evt_q, &e, K_FOREVER);
-		send_evt(&e);
-	}
-}
-K_THREAD_DEFINE(tx_tid, 1024, tx_thread, NULL, NULL, NULL, 7, 0, 0);
-
 static void queue_evt(uint8_t type, const void *body, uint8_t len)
 {
-	struct sn_evt e = {.type = type, .len = len};
-
-	memcpy(e.body, body, len);
-	if (k_msgq_put(&evt_q, &e, K_NO_WAIT)) {
-		n_dropped++;
-		LOG_WRN("event queue full, dropped type %u", type);
+	if (sn_esp_link_send(type, body, len)) {
+		LOG_WRN("link queue full, dropped type %u", type);
 	}
+}
+
+#if defined(CONFIG_SN_VOICE_LOOPBACK)
+static void voice_state(const sn_voice_state_t *st)
+{
+	queue_evt(SN_T_VOICE_STATE, st, sizeof(*st));
+}
+
+static void voice_up(const uint8_t *payload, size_t n)
+{
+	(void)sn_esp_link_send(SN_T_VOICE_UP, payload, n); /* counted by the link */
+}
+#endif
+
+/* Link rx thread. Root messages only, already checked. */
+static void from_esp(const sn_hdr_t *h, const uint8_t *body, size_t n)
+{
+#if defined(CONFIG_SN_VOICE_LOOPBACK)
+	const uint8_t *p = body + sizeof(*h);
+
+	switch (h->type) {
+	case SN_T_VOICE_OPEN: {
+		sn_voice_open_t o;
+
+		if (h->len == sizeof(o)) {
+			memcpy(&o, p, sizeof(o));
+			sn_voice_open(h->dest_id, &o);
+		}
+		break;
+	}
+	case SN_T_VOICE_DATA:
+		sn_voice_data(p, h->len);
+		break;
+	case SN_T_VOICE_CLOSE: {
+		sn_voice_close_t c;
+
+		if (h->len == sizeof(c)) {
+			memcpy(&c, p, sizeof(c));
+			sn_voice_close(&c);
+		}
+		break;
+	}
+	default:
+		break;
+	}
+#else
+	ARG_UNUSED(h);
+	ARG_UNUSED(body);
+	ARG_UNUSED(n);
+#endif
 }
 
 /* ---- BLE: scan only, one sighting per wearable per window --------------- */
@@ -152,11 +126,14 @@ int main(void)
 {
 	int err;
 
-	if (!device_is_ready(uart) || !gpio_is_ready_dt(&led)) {
-		LOG_ERR("uart0 or LED not ready");
+	if (!gpio_is_ready_dt(&led)) {
+		LOG_ERR("LED not ready");
 		return 0;
 	}
-	uart_callback_set(uart, uart_cb, NULL);
+	err = sn_esp_link_init(from_esp);
+	if (err) {
+		return 0;
+	}
 	gpio_pin_configure_dt(&led, GPIO_OUTPUT_INACTIVE);
 
 	err = bt_enable(NULL);
@@ -165,19 +142,26 @@ int main(void)
 		return 0;
 	}
 	LOG_INF("SafeNet anchor %d ready", CONFIG_SN_ANCHOR_ID);
+#if defined(CONFIG_SN_VOICE_LOOPBACK)
+	sn_voice_init(voice_state, voice_up);
+	LOG_WRN("voice loopback test build: no calls, frames are echoed to the root");
+#endif
 	sn_scan_start(on_heard);
 
 	/* Status at boot, then every SN_NRF_STATUS_MS. */
 	int64_t next_status = k_uptime_get();
 	int64_t next_window = k_uptime_get() + SN_SIGHT_WINDOW_MS;
 	uint32_t blink = 0;
+	struct sn_esp_link_stats link;
 
 	while (1) {
 		if (k_uptime_get() >= next_status) {
+			sn_esp_link_stats(&link);
+
 			sn_nrf_status_t st = {
 				.uptime_s = sys_cpu_to_le32((uint32_t)(k_uptime_get() / 1000)),
 				.adv_heard = sys_cpu_to_le16((uint16_t)sn_scan_heard()),
-				.link_dropped = sys_cpu_to_le16((uint16_t)n_dropped),
+				.link_dropped = sys_cpu_to_le16((uint16_t)link.dropped),
 			};
 
 			queue_evt(SN_T_NRF_STATUS, &st, sizeof(st));

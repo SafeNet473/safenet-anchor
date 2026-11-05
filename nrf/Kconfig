@@ -10,6 +10,13 @@ config SN_ANCHOR_MIN_RSSI
 	range -127 0
 	default -100
 
+config SN_VOICE_LOOPBACK
+	bool "Test only: echo voice frames to the root instead of making a call"
+	default n
+	help
+	  Replaces sn_voice with an echo, to measure the UART and mesh path on
+	  their own. Enable it with SN_VOICE_TEST on the root.
+
 endmenu
 
 source "Kconfig.zephyr"

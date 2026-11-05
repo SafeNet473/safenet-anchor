@@ -6,6 +6,8 @@
  * body unchanged to the root as soon as the mesh is up and settled, so an
  * ATTACH that arrives while the mesh is still forming waits instead of being
  * lost. The root learns which anchor ESP relayed it from the mesh source MAC.
+ *
+ * Voice takes its own way through sn_voice_relay.c in both directions.
  */
 #include <stdio.h>
 #include <string.h>
@@ -22,6 +24,7 @@
 #include "safenet_proto.h"
 #include "sn_link.h"
 #include "sn_esp.h"
+#include "sn_voice_relay.h"
 
 static const char *TAG = "anchor";
 
@@ -47,6 +50,7 @@ static const char *type_name(uint8_t t)
 	case SN_T_ALERT:  return "ALERT";
 	case SN_T_CMD:    return "CMD";
 	case SN_T_SIGHTING: return "SIGHTING";
+	case SN_T_VOICE_STATE: return "VOICE_STATE";
 	default:          return "?";
 	}
 }
@@ -77,6 +81,10 @@ static void handle_body(const uint8_t *b, size_t n)
 			ESP_LOGD(TAG, "<- NRF_STATUS anchor=%u up=%" PRIu32 " heard=%u dropped=%u",
 				 h.src_id, st.uptime_s, st.adv_heard, st.link_dropped);
 		}
+		return;
+	}
+
+	if (sn_voice_relay_from_nrf(&h, b, n)) {
 		return;
 	}
 
@@ -181,6 +189,44 @@ static void fwd_task(void *arg)
 	}
 }
 
+/* ESP -> nRF. Only down_task writes, so the UART needs no lock. */
+void anchor_nrf_send(const void *body, size_t n)
+{
+	static uint8_t frame[FRAME_MAX];
+	size_t len = sn_link_pack(body, n, frame);
+
+	if (len) {
+		uart_write_bytes(UART_PORT, frame, len);
+	}
+}
+
+static void down_task(void *arg)
+{
+	static uint8_t buf[MESH_MTU];
+	mesh_addr_t from;
+	mesh_data_t d;
+	int flag;
+
+	while (1) {
+		d.data = buf;
+		d.size = sizeof(buf);
+		if (esp_mesh_recv(&from, &d, portMAX_DELAY, &flag, NULL, 0) != ESP_OK) {
+			continue;
+		}
+		sn_hdr_t h;
+
+		if (d.size < sizeof(h)) {
+			n_bad++;
+			continue;
+		}
+		memcpy(&h, buf, sizeof(h));
+		if (h.ver != SN_PROTO_VER || sizeof(h) + h.len != d.size ||
+		    !sn_voice_relay_from_root(&h, buf, d.size)) {
+			n_bad++;
+		}
+	}
+}
+
 /* The root drops children that send nothing for 10 s (assoc expire), and an
  * idle anchor would also keep re-entering the post-join settle wait. */
 #define HELLO_MS 3000
@@ -239,6 +285,7 @@ static void stats_task(void *arg)
 		       sn_parent_ok ? "up" : "down", rssi,
 		       n_bytes, n_ok, n_bad, n_overlong, n_fwd, n_fwd_retry, n_fwd_drop,
 		       (unsigned)uxQueueMessagesWaiting(fwd_q), n_hello);
+		sn_voice_relay_print();
 	}
 }
 
@@ -253,7 +300,7 @@ void anchor_start(void)
 		.source_clk = UART_SCLK_DEFAULT,
 	};
 
-	ESP_ERROR_CHECK(uart_driver_install(UART_PORT, 2048, 0, 0, NULL, 0));
+	ESP_ERROR_CHECK(uart_driver_install(UART_PORT, 2048, 4096, 0, NULL, 0));
 	ESP_ERROR_CHECK(uart_param_config(UART_PORT, &cfg));
 	ESP_ERROR_CHECK(uart_set_pin(UART_PORT, CONFIG_ANCHOR_UART_TX_GPIO,
 				     CONFIG_ANCHOR_UART_RX_GPIO,
@@ -265,6 +312,7 @@ void anchor_start(void)
 	fwd_q = xQueueCreate(FWD_DEPTH, sizeof(fwd_item_t));
 	xTaskCreate(rx_task, "rx", 4096, NULL, 10, NULL);
 	xTaskCreate(fwd_task, "fwd", 4096, NULL, 6, NULL);
+	xTaskCreate(down_task, "down", 4096, NULL, 9, NULL);
 	xTaskCreate(hello_task, "hello", 3072, NULL, 4, NULL);
 	xTaskCreate(stats_task, "stats", 3072, NULL, 2, NULL);
 }
