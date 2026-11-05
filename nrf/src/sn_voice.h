@@ -1,27 +1,35 @@
 #pragma once
-/* Voice call, anchor nRF <-> wearable over LE Audio unicast: this anchor is
- * the BAP unicast client, the wearable the unicast server (speaker sink, mic
- * source) on one bidirectional CIS.
+/* Voice link, anchor nRF <-> wearable: one bidirectional CIS through the Zephyr
+ * ISO API. This anchor is the central, the wearable the peripheral. No BAP: its
+ * ASE characteristics require encryption, which the nRF52840 rejects on a CIS.
  *
- * LC3 is encoded and decoded only at the ends; this module never runs a codec.
- *   VOICE_OPEN   look up the wearable's address (sn_scan_addr), connect,
- *                configure and enable the sink and/or source ASE (dirs) with
- *                the requested frame interval and SDU size, then report
- *                STREAMING. The wearable auto-answers.
+ * Frames are opaque here (session | counter | payload). This module runs no
+ * codec and holds no key, and it cannot tell a probe from audio.
+ *   VOICE_OPEN   look up the wearable's address (sn_scan_addr), connect at the
+ *                join interval, open the CIS, report STREAMING, then move the
+ *                ACL to the call interval.
  *   VOICE_DATA   frames go into a jitter buffer indexed by frame number. One
  *                SDU per frame_us; a frame that arrives after its slot is
- *                dropped (late), an empty slot sends nothing (underrun) and
- *                the wearable's decoder conceals it.
- *   mic (up)     each valid SDU from the wearable is one frame; every
- *                up_batch frames go to the up callback as a VOICE_UP payload.
- *                A missing SDU is counted, not filled: the root conceals it.
- *   VOICE_CLOSE  tear down the CIS and the connection; back to scan-only.
- * With SN_VOICE_DIR_DOWN, no VOICE_DATA for SN_VOICE_STARVE_MS also closes
- * the stream (the root is gone); the root keeps a quiet call alive by sending
- * silence frames.
+ *                dropped (late), an empty slot sends nothing (underrun).
+ *   up           each valid SDU is passed on as one frame; the anchor ESP does
+ *                the batching. A missing SDU is counted, not filled.
+ *   link lost    report RECONNECTING and retry alone, without the root, for
+ *                SN_VOICE_RETRY_MS, keeping the stream and its frame numbers.
+ *                Then report CLOSED / SN_VOICE_R_LINK_LOST.
+ *   VOICE_CLOSE  disconnect with SN_VOICE_DISC_MOVING if the reason is
+ *                SN_VOICE_R_MOVING, otherwise SN_VOICE_DISC_ENDED.
+ * With SN_VOICE_DIR_DOWN, no VOICE_DATA for SN_VOICE_STARVE_MS also closes the
+ * stream (the root is gone). The root sends probes during grace and silence
+ * in a quiet call, so a live stream is never idle.
  *
- * One stream at a time. Every state change is reported through the callback,
- * which the caller sends to the root as SN_T_VOICE_STATE. */
+ * Link settings come from LE_Audio's cis_duplex: LE 2M, RTN 4, 40 ms maximum
+ * transport latency, a new CIG per link, Wi-Fi channel kept out of the channel
+ * map, join interval 15 ms, call interval 60 ms. The supervision timeout starts
+ * at SN_VOICE_SUPERVISION_MS instead of 4 s, because detection is the largest
+ * part of a reconnect.
+ *
+ * One stream at a time: a second VOICE_OPEN reports SN_VOICE_R_BUSY. State goes
+ * through the callback on every change and every SN_VOICE_STATE_MS. */
 #include <stddef.h>
 #include <stdint.h>
 
@@ -30,12 +38,16 @@
 /* Jitter buffer depth; caps sn_voice_open_t.prebuffer. */
 #define SN_VOICE_JBUF_FRAMES 16
 
+/* Starting values, to be tuned against spurious drops on real links. */
+#define SN_VOICE_SUPERVISION_MS 1000
+#define SN_VOICE_SILENT_MS      400 /* no valid SDU for this long: treat the link as lost */
+
 /* Called from the BT or a work-queue thread: queue, don't block. Multi-byte
  * fields are little-endian, ready to send. */
 typedef void (*sn_voice_state_cb_t)(const sn_voice_state_t *s);
 
-/* A ready VOICE_UP payload (sn_voice_data_t + frames, little-endian); the
- * caller sends it with sn_esp_link_send(SN_T_VOICE_UP, ...). Called from the
+/* A VOICE_UP payload holding one frame (sn_voice_data_t + frame, little-endian);
+ * the caller sends it with sn_esp_link_send(SN_T_VOICE_UP, ...). Called from the
  * ISO RX path: queue, don't block. */
 typedef void (*sn_voice_up_cb_t)(const uint8_t *payload, size_t n);
 
