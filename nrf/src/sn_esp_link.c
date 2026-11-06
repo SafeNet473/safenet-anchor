@@ -17,7 +17,13 @@ LOG_MODULE_REGISTER(sn_esp_link, LOG_LEVEL_INF);
 #define RX_TIMEOUT_US 50   /* ~5 idle bytes at 1 Mbaud: flush a partial buffer */
 #define TXQ_DEPTH     24
 
+/* The ESP link: the sn-esp-uart alias where a board overlay sets one (the
+ * nRF5340 DK's console owns uart0), uart0 otherwise. */
+#if DT_NODE_EXISTS(DT_ALIAS(sn_esp_uart))
+static const struct device *uart = DEVICE_DT_GET(DT_ALIAS(sn_esp_uart));
+#else
 static const struct device *uart = DEVICE_DT_GET(DT_NODELABEL(uart0));
+#endif
 
 struct tx_item {
 	uint8_t type;
