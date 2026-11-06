@@ -85,9 +85,9 @@ static void send_evt(const struct sn_evt *e)
 	} else if (e->type == SN_T_SIGHTING) {
 		const sn_sighting_t *s = (const sn_sighting_t *)e->body;
 
-		LOG_INF("-> SIGHTING wearable=%u avg=%d max=%d n=%u event_seq=%u seq=%u",
+		LOG_INF("-> SIGHTING wearable=%u avg=%d max=%d n=%u event_seq=%u flags=0x%02x seq=%u",
 			s->wearable_id, s->rssi_avg, s->rssi_max, s->n_heard,
-			sys_le16_to_cpu(s->event_seq), seq);
+			sys_le16_to_cpu(s->event_seq), s->flags, seq);
 	} else {
 		LOG_DBG("-> type %u seq=%u (%u B)", e->type, seq, n);
 	}

@@ -64,7 +64,8 @@ static void device_found(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
 		.wearable_id = adv.wearable_id,
 		.rssi = rssi,
 		.event_seq = sys_le16_to_cpu(adv.event_seq),
-		.event_kind = adv.event_kind,
+		.event_kind = adv.event_kind & SN_EVT_KIND_MASK,
+		.flags = adv.event_kind & SN_WEAR_F_MASK,
 	};
 
 	if (user_cb) {
