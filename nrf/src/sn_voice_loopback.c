@@ -142,3 +142,14 @@ void sn_voice_get_state(sn_voice_state_t *out)
 {
 	*out = st;
 }
+
+void sn_voice_set_tx_power(int8_t dbm) {}
+int8_t sn_voice_tx_power(void) { return 0; }
+int sn_voice_link_info(int8_t *rssi, int8_t *conn_dbm, struct sn_iso_quality *q)
+{
+	*rssi = 0;
+	*conn_dbm = INT8_MIN;
+	memset(q, 0, sizeof(*q));
+	return -ENOTCONN;
+}
+void sn_voice_test_drop(void) {}

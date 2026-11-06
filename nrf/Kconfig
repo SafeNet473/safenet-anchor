@@ -17,6 +17,11 @@ config SN_WIFI_CHANNEL
 	help
 	  Must match the ESP's SN_MESH_CHANNEL.
 
+config SN_ANCHOR_TX_POWER_DBM
+	int "TX power of the voice link (dBm)"
+	range -40 8
+	default 8
+
 config SN_VOICE_RTN
 	int "CIS retransmissions per direction"
 	range 0 30

@@ -12,12 +12,16 @@
  * delivers the root's VOICE_* messages here.
  *
  * LED (P0.15): solid while a wearable was heard in the last window, short
- * blink every 2 s otherwise. */
+ * blink every 2 s otherwise.
+ *
+ * Test keys on the console: + / - step the voice link's TX power, = back to
+ * CONFIG_SN_ANCHOR_TX_POWER_DBM, x drop the link (retry test), s status. */
 #include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/bluetooth/bluetooth.h>
+#include <zephyr/console/console.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/logging/log.h>
 
@@ -26,6 +30,7 @@
 #include "sn_scan.h"
 #include "sn_sightings.h"
 #include "sn_voice.h"
+#include "sn_txpower.h"
 
 LOG_MODULE_REGISTER(anchor, LOG_LEVEL_INF);
 
@@ -113,6 +118,46 @@ static void on_heard(const struct sn_heard *h)
 	le->seq = h->event_seq;
 	sn_sightings_add(h);
 }
+
+static void console_thread(void *a, void *b, void *c)
+{
+	console_init();
+	while (1) {
+		int ch = console_getchar();
+		int8_t rssi, cdbm;
+		struct sn_iso_quality q;
+		sn_voice_state_t st;
+		int rerr;
+
+		switch (ch) {
+		case '+':
+		case '-':
+			sn_voice_set_tx_power(sn_txp_step(sn_voice_tx_power(), ch == '+' ? 1 : -1));
+			LOG_WRN("voice TX power %d dBm", sn_voice_tx_power());
+			break;
+		case '=':
+			sn_voice_set_tx_power(CONFIG_SN_ANCHOR_TX_POWER_DBM);
+			LOG_WRN("voice TX power %d dBm", sn_voice_tx_power());
+			break;
+		case 'x':
+			LOG_WRN("dropping the link (test)");
+			sn_voice_test_drop();
+			break;
+		case 's':
+			sn_voice_get_state(&st);
+			rerr = sn_voice_link_info(&rssi, &cdbm, &q);
+			LOG_INF("stream %u state %u: wearable rssi=%d dBm (%d), our tx %d dBm (want %d)",
+				st.stream_id, st.state, rssi, rerr, cdbm, sn_voice_tx_power());
+			LOG_INF("cis: tx_unacked=%u flushed=%u last_sub=%u retx=%u crc=%u "
+				"rx_unreceived=%u dup=%u", q.tx_unacked, q.tx_flushed, q.tx_last_sub,
+				q.retransmitted, q.crc_error, q.rx_unreceived, q.duplicate);
+			break;
+		default:
+			break;
+		}
+	}
+}
+K_THREAD_DEFINE(anchor_console, 2048, console_thread, NULL, NULL, NULL, 10, 0, 1000);
 
 int main(void)
 {

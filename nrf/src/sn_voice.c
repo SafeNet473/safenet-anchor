@@ -16,6 +16,7 @@
 
 #include "sn_voice.h"
 #include "sn_scan.h"
+#include "sn_txpower.h"
 
 LOG_MODULE_REGISTER(sn_voice, LOG_LEVEL_INF);
 
@@ -45,6 +46,9 @@ static struct bt_iso_cig *cig;
 static struct bt_conn *volatile conn_ref;
 static volatile bool acl_up, cis_up, connecting;
 static bool scan_paused; /* supervisor thread only */
+static volatile int8_t link_dbm = CONFIG_SN_ANCHOR_TX_POWER_DBM;
+static volatile bool txp_dirty;
+static volatile int8_t sel_conn = SN_TXP_NONE;
 static volatile uint8_t last_disc_reason;
 static uint16_t tx_seq;
 
@@ -488,6 +492,7 @@ static void supervisor(void *a, void *b, void *c)
 			set_state(SN_VOICE_STREAMING, SN_VOICE_R_NONE);
 			(void)bt_conn_le_param_update(
 				conn_ref, BT_LE_CONN_PARAM(CALL_INTERVAL, CALL_INTERVAL, 0, SUPERVISION));
+			txp_dirty = true;
 		} else if (cis_up) {
 			if ((s.dirs & SN_VOICE_DIR_DOWN) && now - s.last_data_ms > SN_VOICE_STARVE_MS) {
 				end_stream(SN_VOICE_R_STARVED, SN_VOICE_DISC_ENDED);
@@ -496,6 +501,14 @@ static void supervisor(void *a, void *b, void *c)
 				 * answering: it reconnects through the RECONNECTING path. */
 				LOG_WRN("link silent, dropping it");
 				(void)bt_conn_disconnect(conn_ref, SN_VOICE_DISC_MOVING);
+			}
+		}
+		if (txp_dirty && cis_up && conn_ref) {
+			int8_t sel;
+
+			txp_dirty = false;
+			if (sn_txp_conn(conn_ref, link_dbm, &sel) == 0) {
+				sel_conn = sel;
 			}
 		}
 		if (s.want && now >= s.next_report_ms) {
@@ -600,6 +613,50 @@ int sn_voice_close(const sn_voice_close_t *c)
 	}
 	k_mutex_unlock(&lock);
 	return 0;
+}
+
+void sn_voice_set_tx_power(int8_t dbm)
+{
+	link_dbm = dbm;
+	txp_dirty = true;
+}
+
+int8_t sn_voice_tx_power(void)
+{
+	return link_dbm;
+}
+
+int sn_voice_link_info(int8_t *rssi, int8_t *conn_dbm, struct sn_iso_quality *q)
+{
+	struct bt_conn *c = NULL;
+	int err = -ENOTCONN;
+
+	k_mutex_lock(&lock, K_FOREVER);
+	if (conn_ref && acl_up) {
+		c = bt_conn_ref(conn_ref);
+	}
+	k_mutex_unlock(&lock);
+	*rssi = 0;
+	if (c) {
+		err = sn_txp_rssi(c, rssi);
+		bt_conn_unref(c);
+	}
+	*conn_dbm = sel_conn;
+	memset(q, 0, sizeof(*q));
+	if (cis_up) {
+		(void)sn_txp_iso_quality(&iso_chan, q);
+	}
+	return err;
+}
+
+void sn_voice_test_drop(void)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	if (conn_ref && acl_up) {
+		/* MOVING: the wearable keeps answering, so this exercises our retry. */
+		(void)bt_conn_disconnect(conn_ref, SN_VOICE_DISC_MOVING);
+	}
+	k_mutex_unlock(&lock);
 }
 
 void sn_voice_get_state(sn_voice_state_t *out)

@@ -34,6 +34,7 @@
 #include <stdint.h>
 
 #include "safenet_proto.h"
+#include "sn_txpower.h"
 
 /* Jitter buffer depth; caps sn_voice_open_t.prebuffer. */
 #define SN_VOICE_JBUF_FRAMES 16
@@ -64,3 +65,16 @@ int sn_voice_close(const sn_voice_close_t *c);
 
 /* Current stream's state; stream_id 0 and SN_VOICE_IDLE when none. */
 void sn_voice_get_state(sn_voice_state_t *out);
+
+/* TX power for the link (ACL and CIS), dBm, from CONFIG_SN_ANCHOR_TX_POWER_DBM.
+ * Applied to the current link and each new one. */
+void sn_voice_set_tx_power(int8_t dbm);
+int8_t sn_voice_tx_power(void);
+
+/* RSSI of the wearable's packets, the level the controller chose for us, and
+ * the CIS's quality counters (zero without a CIS). Returns the RSSI read's
+ * result. Sends HCI commands: call from a thread. */
+int sn_voice_link_info(int8_t *rssi, int8_t *conn_dbm, struct sn_iso_quality *q);
+
+/* Test: drop the link without ending the stream, so the retry path runs. */
+void sn_voice_test_drop(void);
