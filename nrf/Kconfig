@@ -31,6 +31,14 @@ config SN_VOICE_MAX_LATENCY_MS
 	int "CIS maximum transport latency per direction (ms)"
 	default 40
 
+config SN_COMPANY_ID
+	hex "Manufacturer ID in the beacon (0xFFFF = SafeNet default)"
+	range 0x0000 0xFFFF
+	default 0xFFFF
+	help
+	  Anchors only hear wearables with their own value. Use another one
+	  (e.g. 0xFFFE) for bench tests near a running SafeNet system.
+
 config SN_VOICE_LOOPBACK
 	bool "Test only: echo voice frames to the root instead of making a call"
 	default n
