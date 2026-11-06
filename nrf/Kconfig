@@ -10,6 +10,22 @@ config SN_ANCHOR_MIN_RSSI
 	range -127 0
 	default -100
 
+config SN_WIFI_CHANNEL
+	int "Wi-Fi mesh channel to keep voice traffic out of (0 = use all BLE channels)"
+	range 0 13
+	default 6
+	help
+	  Must match the ESP's SN_MESH_CHANNEL.
+
+config SN_VOICE_RTN
+	int "CIS retransmissions per direction"
+	range 0 30
+	default 4
+
+config SN_VOICE_MAX_LATENCY_MS
+	int "CIS maximum transport latency per direction (ms)"
+	default 40
+
 config SN_VOICE_LOOPBACK
 	bool "Test only: echo voice frames to the root instead of making a call"
 	default n

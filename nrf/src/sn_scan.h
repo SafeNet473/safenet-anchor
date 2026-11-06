@@ -23,6 +23,8 @@ typedef void (*sn_scan_cb_t)(const struct sn_heard *h);
 /* Call after bt_enable(). Returns 0 or a negative errno from bt_le_scan_start(). */
 int sn_scan_start(sn_scan_cb_t cb);
 int sn_scan_stop(void);
+/* Restart with the callback from sn_scan_start(), after a pause to connect. */
+int sn_scan_resume(void);
 
 /* Address the wearable last advertised from, for connecting on demand (voice).
  * Returns 0, or -ENOENT if not heard within max_age_ms. */

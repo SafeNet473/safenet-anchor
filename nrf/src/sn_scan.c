@@ -86,6 +86,11 @@ int sn_scan_start(sn_scan_cb_t cb)
 	return 0;
 }
 
+int sn_scan_resume(void)
+{
+	return sn_scan_start(user_cb);
+}
+
 int sn_scan_stop(void)
 {
 	return bt_le_scan_stop();

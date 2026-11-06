@@ -25,9 +25,7 @@
 #include "sn_esp_link.h"
 #include "sn_scan.h"
 #include "sn_sightings.h"
-#if defined(CONFIG_SN_VOICE_LOOPBACK)
 #include "sn_voice.h"
-#endif
 
 LOG_MODULE_REGISTER(anchor, LOG_LEVEL_INF);
 
@@ -42,7 +40,6 @@ static void queue_evt(uint8_t type, const void *body, uint8_t len)
 	}
 }
 
-#if defined(CONFIG_SN_VOICE_LOOPBACK)
 static void voice_state(const sn_voice_state_t *st)
 {
 	queue_evt(SN_T_VOICE_STATE, st, sizeof(*st));
@@ -52,13 +49,13 @@ static void voice_up(const uint8_t *payload, size_t n)
 {
 	(void)sn_esp_link_send(SN_T_VOICE_UP, payload, n); /* counted by the link */
 }
-#endif
 
 /* Link rx thread. Root messages only, already checked. */
 static void from_esp(const sn_hdr_t *h, const uint8_t *body, size_t n)
 {
-#if defined(CONFIG_SN_VOICE_LOOPBACK)
 	const uint8_t *p = body + sizeof(*h);
+
+	ARG_UNUSED(n);
 
 	switch (h->type) {
 	case SN_T_VOICE_OPEN: {
@@ -85,11 +82,6 @@ static void from_esp(const sn_hdr_t *h, const uint8_t *body, size_t n)
 	default:
 		break;
 	}
-#else
-	ARG_UNUSED(h);
-	ARG_UNUSED(body);
-	ARG_UNUSED(n);
-#endif
 }
 
 /* ---- BLE: scan only, one sighting per wearable per window --------------- */
@@ -142,10 +134,10 @@ int main(void)
 		return 0;
 	}
 	LOG_INF("SafeNet anchor %d ready", CONFIG_SN_ANCHOR_ID);
-#if defined(CONFIG_SN_VOICE_LOOPBACK)
 	sn_voice_init(voice_state, voice_up);
-	LOG_WRN("voice loopback test build: no calls, frames are echoed to the root");
-#endif
+	if (IS_ENABLED(CONFIG_SN_VOICE_LOOPBACK)) {
+		LOG_WRN("voice loopback test build: no calls, frames are echoed to the root");
+	}
 	sn_scan_start(on_heard);
 
 	/* Status at boot, then every SN_NRF_STATUS_MS. */
