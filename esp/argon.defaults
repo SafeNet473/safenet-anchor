@@ -1,0 +1,17 @@
+# Particle Argon anchor: add after the usual defaults, e.g.
+#   idf.py -B build-argon -D SDKCONFIG=build-argon/sdkconfig \
+#     -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;<bench defaults>;argon.defaults" build
+# (the bench defaults set CONFIG_SN_ROOT_MAC and the mesh ID).
+#
+# On the Argon the nRF52840 is wired to the ESP32's UART0 pins, GPIO1 (TX) and
+# GPIO3 (RX), and to nothing else that could carry the link. The link takes
+# them over (UART2, through the GPIO matrix), so the console is off and the
+# second-stage bootloader is quiet. The ROM still prints its banner on GPIO1 at
+# reset; the nRF's frame checks drop it.
+#
+# Flash through the nRF: run samples/argon_esp_bridge (LE_Audio repo) on the
+# nRF, then esptool on its USB port as usual.
+CONFIG_ANCHOR_UART_TX_GPIO=1
+CONFIG_ANCHOR_UART_RX_GPIO=3
+CONFIG_ESP_CONSOLE_NONE=y
+CONFIG_BOOTLOADER_LOG_LEVEL_NONE=y
