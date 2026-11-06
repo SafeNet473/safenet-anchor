@@ -79,6 +79,12 @@ static struct {
 static bool jb_playing;
 static uint16_t jb_next;
 static uint8_t jb_count;
+static uint8_t jb_late_run; /* consecutive late frames */
+static volatile uint16_t n_resync;
+
+/* After this many late frames in a row, playback is behind for good (the mesh
+ * delay grew after the start): start over with a fresh prebuffer. */
+#define JB_LATE_RESYNC 8
 static struct k_spinlock jb_lock;
 
 static void jb_reset(void)
@@ -88,6 +94,7 @@ static void jb_reset(void)
 	memset(jb, 0, sizeof(jb));
 	jb_playing = false;
 	jb_count = 0;
+	jb_late_run = 0;
 	k_spin_unlock(&jb_lock, key);
 }
 
@@ -100,8 +107,17 @@ static void jb_put(uint16_t num, const uint8_t *data, uint8_t len, uint8_t prebu
 
 		if (ahead < 0) {
 			n_late++;
-			goto out;
+			if (++jb_late_run < JB_LATE_RESYNC) {
+				goto out;
+			}
+			/* Behind for good: refill from this frame. */
+			memset(jb, 0, sizeof(jb));
+			jb_playing = false;
+			jb_count = 0;
+			jb_next = num;
+			n_resync++;
 		}
+		jb_late_run = 0;
 		if (ahead >= JB) {
 			/* The root restarted or we fell far behind: follow it. */
 			memset(jb, 0, sizeof(jb));
@@ -176,7 +192,8 @@ static void set_state(uint8_t state, uint8_t reason)
 	if (s.state == state && s.reason == reason) {
 		return;
 	}
-	LOG_INF("stream %u: state %u -> %u reason %u", s.stream_id, s.state, state, reason);
+	LOG_INF("stream %u: state %u -> %u reason %u (resyncs %u)", s.stream_id, s.state, state,
+		reason, n_resync);
 	s.state = state;
 	s.reason = reason;
 	report();
