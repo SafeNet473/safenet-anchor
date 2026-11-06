@@ -28,7 +28,10 @@ LOG_MODULE_REGISTER(sn_voice, LOG_LEVEL_INF);
 #define JOIN_INTERVAL    12  /* x 1.25 ms: a failed attempt ends after 6 of these */
 #define CALL_INTERVAL    48
 #define SUPERVISION      (SN_VOICE_SUPERVISION_MS / 10)
-#define CREATE_TIMEOUT   100 /* x 10 ms: give the scanner back after 1 s */
+#define CREATE_TIMEOUT   100 /* x 10 ms: first join, give the scanner back after 1 s */
+/* Rejoining: the wearable advertises every 30 ms once it notices the loss, so a
+ * short attempt that misses it is better retried than waited out. */
+#define REJOIN_TIMEOUT   30
 #define MTU              CONFIG_BT_ISO_TX_MTU
 #define JB               SN_VOICE_JBUF_FRAMES
 
@@ -295,8 +298,7 @@ static void tx_thread(void *a, void *b, void *c)
 		uint8_t len = s.frame_len;
 
 		if (!jb_take(sdu, len)) {
-			tx_seq++; /* nothing for this interval: the wearable conceals it */
-			continue;
+			memset(sdu, 0, len); /* filler: keeps the wearable's silence check meaningful */
 		}
 		if (k_sem_take(&tx_slots, K_NO_WAIT)) {
 			tx_seq++; /* controller still holds two: drop this one */
@@ -422,7 +424,7 @@ static void start_attempt(int64_t now)
 	}
 	(void)sn_scan_stop(); /* the controller can't scan and initiate at once */
 	scan_paused = true;
-	create.timeout = CREATE_TIMEOUT;
+	create.timeout = s.state == SN_VOICE_RECONNECTING ? REJOIN_TIMEOUT : CREATE_TIMEOUT;
 	connecting = true;
 	err = bt_conn_le_create(&addr, &create, param, &conn);
 	if (err) {

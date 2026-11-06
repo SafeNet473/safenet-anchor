@@ -10,7 +10,9 @@
  *                ACL to the call interval.
  *   VOICE_DATA   frames go into a jitter buffer indexed by frame number. One
  *                SDU per frame_us; a frame that arrives after its slot is
- *                dropped (late), an empty slot sends nothing (underrun).
+ *                dropped (late), an empty slot sends an all-zero frame (a
+ *                probe with session 0, played as silence), so the wearable
+ *                hears every slot and silence means a lost link.
  *   up           each valid SDU is passed on as one frame; the anchor ESP does
  *                the batching. A missing SDU is counted, not filled.
  *   link lost    report RECONNECTING and retry alone, without the root, for
@@ -41,7 +43,6 @@
 
 /* Starting values, to be tuned against spurious drops on real links. */
 #define SN_VOICE_SUPERVISION_MS 1000
-#define SN_VOICE_SILENT_MS      400 /* no valid SDU for this long: treat the link as lost */
 
 /* Called from the BT or a work-queue thread: queue, don't block. Multi-byte
  * fields are little-endian, ready to send. */
