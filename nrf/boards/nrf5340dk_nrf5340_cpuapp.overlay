@@ -1,7 +1,9 @@
 /* nRF5340 DK as an anchor. The console stays on uart0 (the DK's J-Link
- * VCOM, P0.20/P0.22). The ESP link is uart1 on the Arduino serial pins,
- * P1.01 TX (D1) and P1.00 RX (D0), 1 Mbaud, no flow control. uart1 shares
- * its instance with i2c1, which is turned off. */
+ * VCOM, P0.20/P0.22). The ESP link is uart1 on P1.04 TX (Arduino D2) and
+ * P1.05 RX (Arduino D3), 1 Mbaud, no flow control. Not the Arduino serial
+ * pins P1.00/P1.01: the network core's console and the DK's second VCOM use
+ * them, and every frame arrived corrupted. uart1 shares its instance with
+ * i2c1, which is turned off. */
 / {
 	aliases {
 		sn-esp-uart = &uart1;
@@ -10,12 +12,12 @@
 
 &pinctrl {
 	uart1_safenet_default: uart1_safenet_default {
-		group1 { psels = <NRF_PSEL(UART_TX, 1, 1)>; };
-		group2 { psels = <NRF_PSEL(UART_RX, 1, 0)>; bias-pull-up; };
+		group1 { psels = <NRF_PSEL(UART_TX, 1, 4)>; };
+		group2 { psels = <NRF_PSEL(UART_RX, 1, 5)>; bias-pull-up; };
 	};
 	uart1_safenet_sleep: uart1_safenet_sleep {
 		group1 {
-			psels = <NRF_PSEL(UART_TX, 1, 1)>, <NRF_PSEL(UART_RX, 1, 0)>;
+			psels = <NRF_PSEL(UART_TX, 1, 4)>, <NRF_PSEL(UART_RX, 1, 5)>;
 			low-power-enable;
 		};
 	};
