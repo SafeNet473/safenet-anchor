@@ -12,6 +12,7 @@ struct acc {
 	int8_t   rssi_max;
 	uint16_t n;          /* not saturated here: the average needs the real count */
 	uint16_t event_seq;
+	uint8_t  flags;      /* latest */
 };
 
 static struct acc win[SN_SIGHT_MAX_WEARABLES];
@@ -45,6 +46,7 @@ void sn_sightings_add(const struct sn_heard *h)
 	}
 	a->rssi_max = MAX(a->rssi_max, h->rssi);
 	a->event_seq = h->event_seq;
+	a->flags = h->flags;
 	k_spin_unlock(&lock, key);
 }
 
@@ -62,6 +64,7 @@ size_t sn_sightings_take(sn_sighting_t *out, size_t max)
 			.rssi_max = a->rssi_max,
 			.n_heard = (uint8_t)MIN(a->n, 255),
 			.event_seq = sys_cpu_to_le16(a->event_seq),
+			.flags = a->flags,
 		};
 	}
 	n_win = 0;

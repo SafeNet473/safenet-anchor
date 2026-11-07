@@ -13,7 +13,8 @@ struct sn_heard {
 	uint8_t  wearable_id;
 	int8_t   rssi;      /* dBm */
 	uint16_t event_seq; /* from sn_adv_t, host byte order */
-	uint8_t  event_kind; /* enum sn_event_kind of event_seq */
+	uint8_t  event_kind; /* enum sn_event_kind of event_seq (SN_EVT_KIND_MASK applied) */
+	uint8_t  flags;      /* SN_WEAR_F_* from the advertisement */
 };
 
 /* Called from the BT RX thread for every accepted advertisement: must not
