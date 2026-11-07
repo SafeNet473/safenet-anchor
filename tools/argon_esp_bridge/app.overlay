@@ -1,5 +1,14 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
+/* Flash layout for the Adafruit nRF52 UF2 bootloader (MBR and S140 6.1.1 at
+ * 0x0, bootloader at 0xF4000): the app links at 0x26000, as the anchor does, so
+ * bridge and anchor swap by dropping a .uf2 on the ARGONBOOT drive. */
+&flash0 {
+	/delete-node/ partitions;
+};
+
+#include <nordic/nrf52840_partition_uf2_sdv6.dtsi>
+
 / {
 	zephyr,user {
 		/* ESP32 EN: high runs, low holds in reset. Open-drain, as Device OS drives it. */

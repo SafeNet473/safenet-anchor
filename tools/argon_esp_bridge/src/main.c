@@ -18,6 +18,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/ring_buffer.h>
 #include <zephyr/usb/usbd.h>
+#include <hal/nrf_power.h>
 
 LOG_MODULE_REGISTER(bridge, LOG_LEVEL_INF);
 
@@ -303,8 +304,12 @@ static void cdc_irq_cb(const struct device *dev, void *user_data)
 static void usbd_msg_cb(struct usbd_context *const ctx, const struct usbd_msg *msg)
 {
 	if (usbd_can_detect_vbus(ctx)) {
-		if (msg->type == USBD_MSG_VBUS_READY && usbd_enable(ctx)) {
-			LOG_ERR("USB enable failed");
+		if (msg->type == USBD_MSG_VBUS_READY) {
+			int err = usbd_enable(ctx);
+
+			if (err && err != -EALREADY) {
+				LOG_ERR("USB enable failed: %d", err);
+			}
 		}
 		if (msg->type == USBD_MSG_VBUS_REMOVED && usbd_disable(ctx)) {
 			LOG_ERR("USB disable failed");
@@ -363,9 +368,14 @@ int main(void)
 		LOG_ERR("USB init failed");
 		return 0;
 	}
-	if (!usbd_can_detect_vbus(usbd) && usbd_enable(usbd)) {
-		LOG_ERR("USB enable failed");
-		return 0;
+	/* Started by the UF2 bootloader, VBUS is already there and its detect event
+	 * came and went before this app ran: no VBUS_READY would follow. */
+	if (!usbd_can_detect_vbus(usbd) || nrf_power_usbregstatus_vbusdet_get(NRF_POWER)) {
+		err = usbd_enable(usbd);
+		if (err && err != -EALREADY) {
+			LOG_ERR("USB enable failed: %d", err);
+			return 0;
+		}
 	}
 	uart_irq_rx_enable(cdc);
 	LOG_INF("Argon ESP32 bridge ready");
