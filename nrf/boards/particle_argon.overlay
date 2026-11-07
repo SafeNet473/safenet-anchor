@@ -10,7 +10,19 @@
  * ESP32 control: ESPEN (P0.24, open-drain, high runs) and ESPBOOT (P0.16, ESP32
  * GPIO0, high boots from flash) are held high so the ESP32 runs its firmware.
  * Particle's Device OS used to drive them; nothing does without it.
+ *
+ * Flash layout: the Argon runs the Adafruit nRF52 UF2 bootloader (MBR and
+ * S140 6.1.1 at 0x0, bootloader at 0xF4000), as the Pro Micros do, so the app
+ * links at 0x26000 and builds a zephyr.uf2. Double-tap RESET (or hold MODE
+ * while pressing RESET) for the ARGONBOOT drive and drop the .uf2 on it. The
+ * Particle bootloader isn't used; put the Adafruit one on over SWD first.
  */
+
+&flash0 {
+	/delete-node/ partitions;
+};
+
+#include <nordic/nrf52840_partition_uf2_sdv6.dtsi>
 
 / {
 	aliases {
