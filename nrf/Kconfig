@@ -10,6 +10,17 @@ config SN_ANCHOR_MIN_RSSI
 	range -127 0
 	default -100
 
+config SN_SCAN_CHAN_TEST
+	bool "Test: cycle the scan between advertising channel sets"
+	help
+	  Every 20 s the scanner moves to the next of: all three advertising
+	  channels, channel 38 only (2426 MHz, inside Wi-Fi channel 6), and
+	  channels 37+39 only. Each phase logs how many SafeNet advertisements
+	  it heard per second and their mean RSSI, to show whether the Wi-Fi
+	  next to the radio costs reception on channel 38. Uses the SoftDevice
+	  Controller's scan channel map command, which also applies to
+	  connection setup.
+
 config SN_WIFI_CHANNEL
 	int "Wi-Fi mesh channel to keep voice traffic out of (0 = use all BLE channels)"
 	range 0 13

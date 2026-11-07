@@ -7,6 +7,10 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/logging/log.h>
 
+#if defined(CONFIG_SN_SCAN_CHAN_TEST)
+#include <bluetooth/hci_vs_sdc.h>
+#endif
+
 #include "safenet_proto.h"
 #include "sn_scan.h"
 
@@ -26,6 +30,105 @@ static sn_scan_cb_t user_cb;
 static struct last_addr last_addr[SN_ID_WEAR_MAX + 1];
 static struct k_spinlock lock;
 static atomic_t heard;
+
+#if defined(CONFIG_SN_SCAN_CHAN_TEST)
+#define CHAN_PHASE_MS 20000
+
+/* Byte 4 of the 40-bit map holds channels 32-39; bits 5, 6, 7 = 37, 38, 39. */
+static const struct {
+	const char *name;
+	uint8_t hi;
+} chan_sets[] = {
+	{"all", 0xff},
+	{"38", 0x5f},     /* 37 and 39 off */
+	{"37+39", 0xbf},  /* 38 off */
+};
+
+static K_MUTEX_DEFINE(scan_lock);
+static bool scanning;
+static int chan_set;
+static int64_t phase_start;
+static uint32_t phase_n;
+static int32_t phase_rssi_sum;
+
+static void chan_phase_add(int8_t rssi)
+{
+	k_spinlock_key_t key = k_spin_lock(&lock);
+
+	phase_n++;
+	phase_rssi_sum += rssi;
+	k_spin_unlock(&lock, key);
+}
+
+static int chan_map_apply(int set)
+{
+	sdc_hci_cmd_vs_scan_channel_map_set_t p = {
+		.channel_map = {0xff, 0xff, 0xff, 0xff, chan_sets[set].hi},
+	};
+
+	return hci_vs_sdc_scan_channel_map_set(&p);
+}
+
+static void device_found(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
+			 struct net_buf_simple *ad);
+
+/* Own thread, not the system work queue: scan stop/start wait on HCI. */
+static K_SEM_DEFINE(chan_go, 0, 1);
+
+static void chan_next(void)
+{
+	k_mutex_lock(&scan_lock, K_FOREVER);
+
+	int64_t now = k_uptime_get();
+	k_spinlock_key_t key = k_spin_lock(&lock);
+	uint32_t n = phase_n;
+	int32_t sum = phase_rssi_sum;
+
+	phase_n = 0;
+	phase_rssi_sum = 0;
+	k_spin_unlock(&lock, key);
+
+	int32_t ms = (int32_t)(now - phase_start);
+
+	/* Phases cut short by a connection pause are logged but marked. */
+	LOG_INF("CHANTEST set=%s n=%u ms=%d per_s_x100=%d rssi=%d%s", chan_sets[chan_set].name,
+		n, ms, ms > 0 ? (int)(n * 100000LL / ms) : 0, n ? (int)(sum / (int32_t)n) : 0,
+		scanning ? "" : " (paused)");
+
+	chan_set = (chan_set + 1) % ARRAY_SIZE(chan_sets);
+	if (scanning) {
+		(void)bt_le_scan_stop();
+	}
+	int err = chan_map_apply(chan_set);
+
+	if (err) {
+		LOG_ERR("scan channel map: %d", err);
+	}
+	if (scanning) {
+		err = bt_le_scan_start(SCAN_PARAM, device_found);
+		if (err) {
+			LOG_ERR("scan restart: %d", err);
+			scanning = false;
+		}
+	}
+	key = k_spin_lock(&lock);
+	phase_n = 0;
+	phase_rssi_sum = 0;
+	k_spin_unlock(&lock, key);
+	phase_start = k_uptime_get();
+	k_mutex_unlock(&scan_lock);
+}
+
+static void chan_thread(void *a, void *b, void *c)
+{
+	k_sem_take(&chan_go, K_FOREVER);
+	for (;;) {
+		k_msleep(CHAN_PHASE_MS);
+		chan_next();
+	}
+}
+K_THREAD_DEFINE(sn_chan_test, 1024, chan_thread, NULL, NULL, NULL, 10, 0, 0);
+#endif
 
 static bool parse_ad(struct bt_data *d, void *user_data)
 {
@@ -53,6 +156,9 @@ static void device_found(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
 		return; /* not a SafeNet wearable */
 	}
 	atomic_inc(&heard);
+#if defined(CONFIG_SN_SCAN_CHAN_TEST)
+	chan_phase_add(rssi);
+#endif
 
 	k_spinlock_key_t key = k_spin_lock(&lock);
 
@@ -76,8 +182,21 @@ int sn_scan_start(sn_scan_cb_t cb)
 {
 	user_cb = cb;
 
+#if defined(CONFIG_SN_SCAN_CHAN_TEST)
+	k_mutex_lock(&scan_lock, K_FOREVER);
+	if (phase_start == 0) {
+		(void)chan_map_apply(chan_set);
+		phase_start = k_uptime_get();
+		k_sem_give(&chan_go);
+		LOG_WRN("scan channel test: %d s per channel set", CHAN_PHASE_MS / 1000);
+	}
+#endif
 	int err = bt_le_scan_start(SCAN_PARAM, device_found);
 
+#if defined(CONFIG_SN_SCAN_CHAN_TEST)
+	scanning = !err || err == -EALREADY;
+	k_mutex_unlock(&scan_lock);
+#endif
 	if (err && err != -EALREADY) {
 		LOG_ERR("scan start: %d", err);
 		return err;
@@ -93,7 +212,16 @@ int sn_scan_resume(void)
 
 int sn_scan_stop(void)
 {
+#if defined(CONFIG_SN_SCAN_CHAN_TEST)
+	k_mutex_lock(&scan_lock, K_FOREVER);
+	scanning = false;
+	int err = bt_le_scan_stop();
+
+	k_mutex_unlock(&scan_lock);
+	return err;
+#else
 	return bt_le_scan_stop();
+#endif
 }
 
 int sn_scan_addr(uint8_t wearable_id, uint32_t max_age_ms, bt_addr_le_t *out)
