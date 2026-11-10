@@ -21,6 +21,28 @@ config SN_SCAN_CHAN_TEST
 	  Controller's scan channel map command, which also applies to
 	  connection setup.
 
+config SN_ESP_COEX_TEST
+	bool "Test (Argon): switch the board's ESP32 off and on, and count adverts"
+	depends on BOARD_PARTICLE_ARGON
+	help
+	  Repeats JOIN 20 s (ESP32 on, rejoining the mesh, not counted), ON
+	  60 s and OFF 60 s (ESP32 held in reset through ESPEN). Each counted
+	  phase logs advertisements per second from SafeNet wearables and from
+	  every other device, with their mean RSSI, as COEX lines on the
+	  console. Shows whether the ESP32 on the same board costs the
+	  scanner adverts. The anchor leaves the mesh in every OFF phase.
+
+config SN_ANT_AB_TEST
+	bool "Test (Argon): alternate the U.FL and PCB antennas, and count adverts"
+	depends on SN_ESP_COEX_TEST
+	help
+	  Replaces the ESP32 on/off cycle with 60 s on the U.FL antenna and
+	  60 s on the PCB antenna, ESP32 on throughout. The PCB antenna hears
+	  fewer distant devices; if a strong wearable is caught more often on
+	  it, reports are being lost to the room's advertising load. Build it
+	  with small and large BT_CTLR_SDC_SCAN_BUFFER_COUNT and
+	  BT_BUF_EVT_DISCARDABLE_COUNT to compare (each line records both).
+
 config SN_WIFI_CHANNEL
 	int "Wi-Fi mesh channel to keep voice traffic out of (0 = use all BLE channels)"
 	range 0 13

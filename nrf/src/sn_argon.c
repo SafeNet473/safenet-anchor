@@ -7,24 +7,35 @@
  * low selects U.FL and vctl2 (P0.02) low selects the PCB antenna; both are
  * active-low in the board devicetree, and Device OS drives the same levels.
  */
+#include <errno.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/init.h>
 #include <zephyr/logging/log.h>
 
+#include "sn_argon.h"
+
 LOG_MODULE_REGISTER(sn_argon, LOG_LEVEL_INF);
 
-static int argon_select_ufl(void)
+int sn_argon_antenna(bool ufl)
 {
 	const struct gpio_dt_spec ufl_n = GPIO_DT_SPEC_GET(DT_NODELABEL(sky13351), vctl1_gpios);
 	const struct gpio_dt_spec pcb_n = GPIO_DT_SPEC_GET(DT_NODELABEL(sky13351), vctl2_gpios);
 
 	if (!gpio_is_ready_dt(&ufl_n) || !gpio_is_ready_dt(&pcb_n)) {
 		LOG_ERR("antenna switch GPIO not ready");
-		return 0;
+		return -ENODEV;
 	}
-	gpio_pin_configure_dt(&pcb_n, GPIO_OUTPUT_INACTIVE);
-	gpio_pin_configure_dt(&ufl_n, GPIO_OUTPUT_ACTIVE);
-	LOG_INF("BLE antenna: U.FL");
+	/* Release the other path first, so both are never selected at once. */
+	gpio_pin_configure_dt(ufl ? &pcb_n : &ufl_n, GPIO_OUTPUT_INACTIVE);
+	gpio_pin_configure_dt(ufl ? &ufl_n : &pcb_n, GPIO_OUTPUT_ACTIVE);
+	return 0;
+}
+
+static int argon_select_ufl(void)
+{
+	if (sn_argon_antenna(true) == 0) {
+		LOG_INF("BLE antenna: U.FL");
+	}
 	return 0;
 }
 

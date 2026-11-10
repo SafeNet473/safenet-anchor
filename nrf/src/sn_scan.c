@@ -10,6 +10,9 @@
 #if defined(CONFIG_SN_SCAN_CHAN_TEST)
 #include <bluetooth/hci_vs_sdc.h>
 #endif
+#if defined(CONFIG_SN_ESP_COEX_TEST)
+#include "sn_coex_test.h"
+#endif
 
 #include "safenet_proto.h"
 #include "sn_scan.h"
@@ -148,13 +151,22 @@ static void device_found(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
 
 	if ((type != BT_GAP_ADV_TYPE_ADV_IND && type != BT_GAP_ADV_TYPE_ADV_NONCONN_IND) ||
 	    rssi < CONFIG_SN_ANCHOR_MIN_RSSI) {
+#if defined(CONFIG_SN_ESP_COEX_TEST)
+		sn_coex_test_heard(false, rssi);
+#endif
 		return;
 	}
 	bt_data_parse(ad, parse_ad, &adv);
 	if (sys_le16_to_cpu(adv.company) != SN_COMPANY_ID ||
 	    adv.wearable_id < SN_ID_WEAR_MIN || adv.wearable_id > SN_ID_WEAR_MAX) {
+#if defined(CONFIG_SN_ESP_COEX_TEST)
+		sn_coex_test_heard(false, rssi);
+#endif
 		return; /* not a SafeNet wearable */
 	}
+#if defined(CONFIG_SN_ESP_COEX_TEST)
+	sn_coex_test_heard(true, rssi);
+#endif
 	atomic_inc(&heard);
 #if defined(CONFIG_SN_SCAN_CHAN_TEST)
 	chan_phase_add(rssi);
