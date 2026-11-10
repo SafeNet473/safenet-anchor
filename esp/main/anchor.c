@@ -258,6 +258,11 @@ static void hello_task(void *arg)
 		m.b.uptime_s = (uint32_t)(esp_timer_get_time() / 1000000);
 		m.b.uart_ok = n_ok;
 		m.b.uart_bad = n_bad;
+		mesh_addr_t parent;
+
+		if (esp_mesh_get_parent_bssid(&parent) == ESP_OK) {
+			memcpy(m.b.parent, parent.addr, sizeof(m.b.parent));
+		}
 
 		mesh_data_t d = {
 			.data = (uint8_t *)&m, .size = sizeof(m),
