@@ -6,8 +6,11 @@
  * SN_COMPANY_ID, a wearable-range ID and RSSI >= CONFIG_SN_ANCHOR_MIN_RSSI,
  * and hands each one to the callback. Every anchor in range hears the same
  * advertisement, which is what lets the root compare them. */
+#include <stdbool.h>
 #include <stdint.h>
 #include <zephyr/bluetooth/addr.h>
+
+#include "safenet_proto.h"
 
 struct sn_heard {
 	uint8_t  wearable_id;
@@ -15,6 +18,8 @@ struct sn_heard {
 	uint16_t event_seq; /* from sn_adv_t, host byte order */
 	uint8_t  event_kind; /* enum sn_event_kind of event_seq (SN_EVT_KIND_MASK applied) */
 	uint8_t  flags;      /* SN_WEAR_F_* from the advertisement */
+	bool     has_batt;   /* the advertisement carried the battery Service Data */
+	sn_batt_t batt;      /* valid if has_batt */
 };
 
 /* Called from the BT RX thread for every accepted advertisement: must not

@@ -130,13 +130,21 @@ static void chan_thread(void *a, void *b, void *c)
 K_THREAD_DEFINE(sn_chan_test, 1024, chan_thread, NULL, NULL, NULL, 10, 0, 0);
 #endif
 
+struct parsed {
+	sn_adv_t adv;
+	sn_batt_ad_t batt; /* uuid 0 if absent */
+};
+
+/* Wearables put the battery Service Data after sn_adv_t, so keep parsing past it. */
 static bool parse_ad(struct bt_data *d, void *user_data)
 {
-	sn_adv_t *adv = user_data;
+	struct parsed *p = user_data;
 
 	if (d->type == BT_DATA_MANUFACTURER_DATA && d->data_len == sizeof(sn_adv_t)) {
-		memcpy(adv, d->data, sizeof(*adv));
-		return false; /* stop parsing */
+		memcpy(&p->adv, d->data, sizeof(p->adv));
+	} else if (d->type == BT_DATA_SVC_DATA16 && d->data_len >= sizeof(sn_batt_ad_t) &&
+		   sys_get_le16(d->data) == SN_BATT_UUID16) {
+		memcpy(&p->batt, d->data, sizeof(p->batt));
 	}
 	return true;
 }
@@ -144,13 +152,15 @@ static bool parse_ad(struct bt_data *d, void *user_data)
 static void device_found(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
 			 struct net_buf_simple *ad)
 {
-	sn_adv_t adv = {0};
+	struct parsed p = {0};
+	sn_adv_t adv;
 
 	if ((type != BT_GAP_ADV_TYPE_ADV_IND && type != BT_GAP_ADV_TYPE_ADV_NONCONN_IND) ||
 	    rssi < CONFIG_SN_ANCHOR_MIN_RSSI) {
 		return;
 	}
-	bt_data_parse(ad, parse_ad, &adv);
+	bt_data_parse(ad, parse_ad, &p);
+	adv = p.adv;
 	if (sys_le16_to_cpu(adv.company) != SN_COMPANY_ID ||
 	    adv.wearable_id < SN_ID_WEAR_MIN || adv.wearable_id > SN_ID_WEAR_MAX) {
 		return; /* not a SafeNet wearable */
@@ -172,6 +182,8 @@ static void device_found(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
 		.event_seq = sys_le16_to_cpu(adv.event_seq),
 		.event_kind = adv.event_kind & SN_EVT_KIND_MASK,
 		.flags = adv.event_kind & SN_WEAR_F_MASK,
+		.has_batt = p.batt.uuid != 0,
+		.batt = p.batt.batt,
 	};
 
 	if (user_cb) {
