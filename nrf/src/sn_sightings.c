@@ -13,6 +13,8 @@ struct acc {
 	uint16_t n;          /* not saturated here: the average needs the real count */
 	uint16_t event_seq;
 	uint8_t  flags;      /* latest */
+	bool     has_batt;
+	sn_batt_t batt;      /* latest that carried one */
 };
 
 static struct acc win[SN_SIGHT_MAX_WEARABLES];
@@ -47,6 +49,10 @@ void sn_sightings_add(const struct sn_heard *h)
 	a->rssi_max = MAX(a->rssi_max, h->rssi);
 	a->event_seq = h->event_seq;
 	a->flags = h->flags;
+	if (h->has_batt) {
+		a->has_batt = true;
+		a->batt = h->batt;
+	}
 	k_spin_unlock(&lock, key);
 }
 
@@ -65,6 +71,9 @@ size_t sn_sightings_take(sn_sighting_t *out, size_t max)
 			.n_heard = (uint8_t)MIN(a->n, 255),
 			.event_seq = sys_cpu_to_le16(a->event_seq),
 			.flags = a->flags,
+			.batt_pct = a->has_batt ? a->batt.pct : SN_BATT_PCT_UNKNOWN,
+			.batt_state = a->has_batt ? a->batt.state : SN_BATT_ST_UNKNOWN,
+			.batt_vbat20 = a->has_batt ? a->batt.vbat20 : 0,
 		};
 	}
 	n_win = 0;
