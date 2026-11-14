@@ -341,6 +341,15 @@ static void connected(struct bt_conn *conn, uint8_t err)
 		return;
 	}
 	acl_up = true;
+	if (!s.want) {
+		/* The stream was closed while this attempt was in flight (a cancel
+		 * or a move to another anchor): drop it before the wearable takes
+		 * it for a new call. No lock here: s.want is a plain flag, and the
+		 * supervisor drops any leftover link as a backstop. */
+		LOG_WRN("ACL up after the stream closed: dropping it");
+		(void)bt_conn_disconnect(conn, SN_VOICE_DISC_ENDED);
+		return;
+	}
 	LOG_INF("ACL up");
 }
 
@@ -443,7 +452,10 @@ static void start_attempt(int64_t now)
 static void end_stream(uint8_t reason, uint8_t disc)
 {
 	s.want = false;
-	if (conn_ref && acl_up) {
+	if (conn_ref) {
+		/* Also while the connect attempt is still in flight: Zephyr then
+		 * cancels the create, and connected() reports the error. Skipping
+		 * that case left a link nobody owned (review F-10). */
 		(void)bt_conn_disconnect(conn_ref, disc);
 	}
 	jb_reset();
@@ -476,6 +488,14 @@ static void supervisor(void *a, void *b, void *c)
 			}
 		}
 		if (!s.want) {
+			/* Backstop for F-10: no stream, so no link should be up. */
+			static int64_t last_drop_ms;
+
+			if (conn_ref && acl_up && now - last_drop_ms >= 1000) {
+				last_drop_ms = now;
+				LOG_WRN("leftover link with no stream: dropping it");
+				(void)bt_conn_disconnect(conn_ref, SN_VOICE_DISC_ENDED);
+			}
 			k_mutex_unlock(&lock);
 			continue;
 		}
