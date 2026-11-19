@@ -231,7 +231,7 @@ static void down_task(void *arg)
 	}
 }
 
-/* The root drops children that send nothing for 10 s (assoc expire), and an
+/* The root drops children that send nothing for 30 s (assoc expire, main.c), and an
  * idle anchor would also keep re-entering the post-join settle wait. */
 #define HELLO_MS 3000
 
