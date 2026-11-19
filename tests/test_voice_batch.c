@@ -103,6 +103,22 @@ int main(void)
 	frame[10] ^= 0x01;
 	assert(sn_link_unpack(frame, n - 1, back) == 0);
 
+	/* The longest frame sn_link_unpack accepts (267 bytes) can be all 0x01:
+	 * each one decodes to a zero, 266 bytes in total. Callers pass a buffer of
+	 * SN_LINK_MAX_BODY + 2 (264), so the decoder must refuse it and write
+	 * nothing past that size. */
+	{
+		static uint8_t run[SN_LINK_FRAME_MAX(SN_LINK_MAX_BODY)];
+		static uint8_t guarded[SN_LINK_MAX_BODY + 2 + 8];
+
+		memset(run, 0x01, sizeof(run));
+		memset(guarded, 0xA5, sizeof(guarded));
+		assert(sn_link_unpack(run, sizeof(run), guarded) == 0);
+		for (size_t i = SN_LINK_MAX_BODY + 2; i < sizeof(guarded); i++) {
+			assert(guarded[i] == 0xA5);
+		}
+	}
+
 	puts("ok");
 	return 0;
 }
