@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <inttypes.h>
+#include "sn_prov_esp.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/queue.h"
@@ -74,12 +75,14 @@ static void handle_body(const uint8_t *b, size_t n)
 
 	if (h.type == SN_T_NRF_STATUS) {
 		/* Only for us: it tells us our anchor ID with no wearable around. */
-		if (h.len == sizeof(sn_nrf_status_t)) {
-			sn_nrf_status_t st;
+		if (h.len == sizeof(sn_nrf_status_t) || h.len == SN_NRF_STATUS_LEN_V1) {
+			sn_nrf_status_t st = {0};
 
-			memcpy(&st, b + sizeof(h), sizeof(st));
+			memcpy(&st, b + sizeof(h), h.len);
 			ESP_LOGD(TAG, "<- NRF_STATUS anchor=%u up=%" PRIu32 " heard=%u dropped=%u",
 				 h.src_id, st.uptime_s, st.adv_heard, st.link_dropped);
+			/* A provisioned nRF sets our company ID too (reboots once). */
+			sn_prov_esp_from_nrf(st.company);
 		}
 		return;
 	}
@@ -314,6 +317,7 @@ void anchor_start(void)
 	ESP_LOGI(TAG, "UART2 TX=%d RX=%d %d 8N1, waiting for nRF frames",
 		 CONFIG_ANCHOR_UART_TX_GPIO, CONFIG_ANCHOR_UART_RX_GPIO, CONFIG_ANCHOR_UART_BAUD);
 
+	sn_prov_esp_console_start(); /* "SN ..." commands on a DevKit anchor's USB */
 	fwd_q = xQueueCreate(FWD_DEPTH, sizeof(fwd_item_t));
 	xTaskCreate(rx_task, "rx", 4096, NULL, 10, NULL);
 	xTaskCreate(fwd_task, "fwd", 4096, NULL, 6, NULL);

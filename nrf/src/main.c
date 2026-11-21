@@ -25,6 +25,7 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/logging/log.h>
 
+#include "sn_prov.h"
 #include "safenet_proto.h"
 #include "sn_esp_link.h"
 #include "sn_scan.h"
@@ -125,6 +126,10 @@ static void console_thread(void *a, void *b, void *c)
 	while (1) {
 		int ch = console_getchar();
 		int8_t rssi, cdbm;
+
+		if (sn_prov_console_char(ch)) {
+			continue; /* an "SN ..." provisioning line, not a test key */
+		}
 		struct sn_iso_quality q;
 		sn_voice_state_t st;
 		int rerr;
@@ -167,6 +172,7 @@ int main(void)
 		LOG_ERR("LED not ready");
 		return 0;
 	}
+	sn_prov_load(); /* before the link: frames carry our provisioned anchor ID */
 	err = sn_esp_link_init(from_esp);
 	if (err) {
 		return 0;
@@ -178,7 +184,8 @@ int main(void)
 		LOG_ERR("bt_enable: %d", err);
 		return 0;
 	}
-	LOG_INF("SafeNet anchor %d ready", CONFIG_SN_ANCHOR_ID);
+	LOG_INF("SafeNet anchor %d ready (company 0x%04x%s)", sn_prov_device_id(),
+		sn_prov_company(), sn_prov_is_provisioned() ? "" : ", not provisioned");
 	sn_voice_init(voice_state, voice_up);
 	if (IS_ENABLED(CONFIG_SN_VOICE_LOOPBACK)) {
 		LOG_WRN("voice loopback test build: no calls, frames are echoed to the root");
@@ -199,6 +206,7 @@ int main(void)
 				.uptime_s = sys_cpu_to_le32((uint32_t)(k_uptime_get() / 1000)),
 				.adv_heard = sys_cpu_to_le16((uint16_t)sn_scan_heard()),
 				.link_dropped = sys_cpu_to_le16((uint16_t)link.dropped),
+				.company = sys_cpu_to_le16(sn_prov_is_provisioned() ? sn_prov_company() : 0),
 			};
 
 			queue_evt(SN_T_NRF_STATUS, &st, sizeof(st));

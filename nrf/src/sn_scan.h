@@ -3,7 +3,7 @@
  * never connects; sn_voice connects on demand with the cached address.
  *
  * Accepts only advertisements whose manufacturer data is an sn_adv_t with
- * SN_COMPANY_ID, a wearable-range ID and RSSI >= CONFIG_SN_ANCHOR_MIN_RSSI,
+ * sn_prov_company() (the provisioned company ID, else SN_COMPANY_ID), a wearable-range ID and RSSI >= CONFIG_SN_ANCHOR_MIN_RSSI,
  * and hands each one to the callback. Every anchor in range hears the same
  * advertisement, which is what lets the root compare them. */
 #include <stdbool.h>

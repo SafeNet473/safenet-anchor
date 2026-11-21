@@ -11,6 +11,7 @@
 #include <bluetooth/hci_vs_sdc.h>
 #endif
 
+#include "sn_prov.h"
 #include "safenet_proto.h"
 #include "sn_scan.h"
 
@@ -161,7 +162,7 @@ static void device_found(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
 	}
 	bt_data_parse(ad, parse_ad, &p);
 	adv = p.adv;
-	if (sys_le16_to_cpu(adv.company) != SN_COMPANY_ID ||
+	if (sys_le16_to_cpu(adv.company) != sn_prov_company() ||
 	    adv.wearable_id < SN_ID_WEAR_MIN || adv.wearable_id > SN_ID_WEAR_MAX) {
 		return; /* not a SafeNet wearable */
 	}

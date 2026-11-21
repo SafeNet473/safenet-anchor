@@ -9,6 +9,7 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/logging/log.h>
 
+#include "sn_prov.h"
 #include "sn_esp_link.h"
 
 LOG_MODULE_REGISTER(sn_esp_link, LOG_LEVEL_INF);
@@ -84,7 +85,7 @@ static void tx_thread(void *a, void *b, void *c)
 
 		sn_hdr_t h = {
 			.ver = SN_PROTO_VER,
-			.src_id = CONFIG_SN_ANCHOR_ID,
+			.src_id = sn_prov_device_id(),
 			.dest_id = SN_ID_ROOT,
 			.type = it.type,
 			.seq = sys_cpu_to_le16(seq++),

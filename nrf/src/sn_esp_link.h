@@ -3,7 +3,7 @@
  * 0x00 delimited), async/DMA in both directions.
  *
  * Up (nRF -> ESP -> root): sn_esp_link_send() fills sn_hdr_t for the
- * caller: ver, src_id = CONFIG_SN_ANCHOR_ID, dest_id = SN_ID_ROOT, and one seq
+ * caller: ver, src_id = sn_prov_device_id() (provisioned, else CONFIG_SN_ANCHOR_ID), dest_id = SN_ID_ROOT, and one seq
  * counter shared by every type, so (src_id, seq) stays unique for the root's
  * de-duplication. */
 #include <stddef.h>
