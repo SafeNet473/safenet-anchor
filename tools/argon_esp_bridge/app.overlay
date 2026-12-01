@@ -1,0 +1,62 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Flash layout for the Adafruit nRF52 UF2 bootloader (MBR and S140 6.1.1 at
+ * 0x0, bootloader at 0xF4000): the app links at 0x26000, as the anchor does, so
+ * bridge and anchor swap by dropping a .uf2 on the ARGONBOOT drive. */
+&flash0 {
+	/delete-node/ partitions;
+};
+
+#include <nordic/nrf52840_partition_uf2_sdv6.dtsi>
+
+/ {
+	zephyr,user {
+		/* ESP32 EN: high runs, low holds in reset. Open-drain, as Device OS drives it. */
+		esp-en-gpios = <&gpio0 24 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		/* ESP32 GPIO0: low at reset selects the ROM serial bootloader. */
+		esp-boot-gpios = <&gpio0 16 GPIO_ACTIVE_HIGH>;
+		/* Blue user LED D7, lit while the USB port is open. */
+		led-gpios = <&gpio1 12 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+&zephyr_udc0 {
+	cdc_acm_uart0 {
+		compatible = "zephyr,cdc-acm-uart";
+		label = "Argon ESP32 bridge";
+	};
+};
+
+&timer2 {
+	status = "okay";
+};
+
+/* ESP32 UART0 (GPIO1/GPIO3). The ROM bootloader has no flow control, so the
+ * bridge runs without it; RTS/CTS are left off the pins.
+ */
+&uart1 {
+	current-speed = <115200>;
+	timer = <&timer2>;
+	pinctrl-0 = <&uart1_bridge_default>;
+	pinctrl-1 = <&uart1_bridge_sleep>;
+};
+
+&pinctrl {
+	uart1_bridge_default: uart1_bridge_default {
+		group1 {
+			psels = <NRF_PSEL(UART_TX, 1, 5)>;
+		};
+		group2 {
+			psels = <NRF_PSEL(UART_RX, 1, 4)>;
+			bias-pull-up;
+		};
+	};
+
+	uart1_bridge_sleep: uart1_bridge_sleep {
+		group1 {
+			psels = <NRF_PSEL(UART_TX, 1, 5)>,
+				<NRF_PSEL(UART_RX, 1, 4)>;
+			low-power-enable;
+		};
+	};
+};
