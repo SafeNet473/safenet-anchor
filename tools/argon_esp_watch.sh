@@ -19,9 +19,10 @@
 # images below. Paths default to this bench; override with the variables.
 set -u
 
-V=${SN_VOICE_BUILD:-$HOME/anchors_test/.voice-build}
-ESP_DIR=${SN_ARGON_ESP_BUILD:-$V/st2-argon}          # idf.py build of safenet_esp, Argon config
-BRIDGE_UF2=${SN_ARGON_BRIDGE_UF2:-$HOME/LE_Audio/build/argon-bridge/zephyr/zephyr.uf2}
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+V=${SN_BUILD:-$REPO/build}                           # build dirs, as in the README
+ESP_DIR=${SN_ARGON_ESP_BUILD:-$V/esp-argon}          # idf.py build of esp/, Argon config
+BRIDGE_UF2=${SN_ARGON_BRIDGE_UF2:-$V/argon-bridge/zephyr/zephyr.uf2}
 PY=${SN_ESPTOOL_PY:-$HOME/.espressif/tools/python/v6.1/venv/bin/python}   # has esptool
 JLINK_SN=${SN_JLINK_SN:-1050245007}                  # the DK's on-board J-Link
 POLL_S=${SN_POLL_S:-3}
@@ -30,8 +31,8 @@ POLL_S=${SN_POLL_S:-3}
 declare -A ANCHOR=( [A7EA43B28A0CB4D5]=1 [0C1B85746B513881]=2 [787A02B8AD463FCB]=3 [EF7720785DB814F4]=4 )
 declare -A ESPMAC=( [A7EA43B28A0CB4D5]=7c:87:ce:4c:8f:d8 [0C1B85746B513881]=7c:87:ce:4c:97:84
                     [787A02B8AD463FCB]=7c:87:ce:4c:9a:d4 [EF7720785DB814F4]=7c:87:ce:47:57:00 )
-declare -A APPDIR=( [A7EA43B28A0CB4D5]=argon1-uf2 [0C1B85746B513881]=argon2-uf2
-                    [787A02B8AD463FCB]=argon-uf2  [EF7720785DB814F4]=argon4-uf2 )
+declare -A APPDIR=( [A7EA43B28A0CB4D5]=argon1 [0C1B85746B513881]=argon2
+                    [787A02B8AD463FCB]=argon3 [EF7720785DB814F4]=argon4 )
 
 WANT=("$@"); [ ${#WANT[@]} -eq 0 ] && WANT=(1 2 3 4)
 declare -A TODO=(); for a in "${WANT[@]}"; do TODO[$a]=1; done

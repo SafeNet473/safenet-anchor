@@ -12,7 +12,7 @@ Build for the Adafruit UF2 bootloader (the Argon anchors' layout, app at
 0x26000), then double-tap RESET and copy build/argon-bridge/zephyr/zephyr.uf2
 to the ARGONBOOT drive:
 
-    cmake -GNinja -S samples/argon_esp_bridge -B build/argon-bridge -DBOARD=particle_argon
+    cmake -GNinja -S tools/argon_esp_bridge -B build/argon-bridge -DBOARD=particle_argon
     cmake --build build/argon-bridge
 
 An Argon without that bootloader needs it first, over SWD (nRF52840 DK Debug

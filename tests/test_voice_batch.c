@@ -1,6 +1,5 @@
 /* PC test for the voice batching and UART framing. No hardware.
- *   gcc -std=c11 -Wall -Wextra -I. -Isafenet_esp/main tools/test_voice_batch.c \
- *       -o /tmp/test_voice_batch && /tmp/test_voice_batch */
+ *   tests/run.sh */
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>

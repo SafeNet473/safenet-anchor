@@ -25,6 +25,7 @@
 #include "safenet_proto.h"
 #include "sn_link.h"
 #include "sn_esp.h"
+#include "sn_anchor.h"
 #include "sn_voice_relay.h"
 
 static const char *TAG = "anchor";
@@ -324,4 +325,12 @@ void anchor_start(void)
 	xTaskCreate(down_task, "down", 4096, NULL, 9, NULL);
 	xTaskCreate(hello_task, "hello", 3072, NULL, 4, NULL);
 	xTaskCreate(stats_task, "stats", 3072, NULL, 2, NULL);
+}
+
+/* This image is an anchor (sn_esp.h): the core calls this once the mesh is up. */
+const bool sn_image_is_root = false;
+
+void sn_image_start(void)
+{
+	anchor_start();
 }

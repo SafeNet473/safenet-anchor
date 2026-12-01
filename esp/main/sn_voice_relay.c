@@ -11,6 +11,7 @@
 #include "sdkconfig.h"
 
 #include "sn_esp.h"
+#include "sn_anchor.h"
 #include "sn_voice_batch.h"
 #include "sn_voice_relay.h"
 

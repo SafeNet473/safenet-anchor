@@ -13,7 +13,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SKIP = {"bootloader", "ipc_radio"}
 
 merged, seen = [], set()
-for db in sorted(ROOT.glob("*/build*/**/compile_commands.json")):
+for db in sorted(ROOT.glob("**/build*/**/compile_commands.json")):
     rel = db.relative_to(ROOT)
     if "CMakeFiles" in rel.parts or SKIP & set(rel.parts):
         continue
