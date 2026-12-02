@@ -6,6 +6,7 @@
  * the port the ESP32 ROM bootloader listens on. The host's baud rate is copied
  * to UART1, and the host's DTR/RTS drive the ESP32's EN and GPIO0 the way the
  * usual two-transistor auto-reset circuit does, so esptool works unchanged.
+ * Setting 1200 baud reboots into the UF2 bootloader (see to_bootloader).
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -18,6 +19,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/ring_buffer.h>
 #include <zephyr/usb/usbd.h>
+#include <zephyr/sys/reboot.h>
 #include <hal/nrf_power.h>
 
 LOG_MODULE_REGISTER(bridge, LOG_LEVEL_INF);
@@ -223,6 +225,20 @@ static void baud_apply(struct k_work *work)
 }
 static K_WORK_DEFINE(baud_work, baud_apply);
 
+/* "1200-baud touch", as on Arduino boards: a host that sets 1200 baud asks for
+ * the UF2 bootloader (GPREGRET 0x57), so the anchor app goes back on with no
+ * button press. esptool never uses 1200. The delay lets the USB control
+ * transfer finish before the reboot. */
+#define TOUCH_BAUD 1200
+static void to_bootloader(struct k_work *work)
+{
+	ARG_UNUSED(work);
+	LOG_WRN("1200-baud touch: to the UF2 bootloader");
+	NRF_POWER->GPREGRET = 0x57;
+	sys_reboot(SYS_REBOOT_WARM);
+}
+static K_WORK_DELAYABLE_DEFINE(boot_work, to_bootloader);
+
 /* Drains the USB -> ESP32 queue into UART1. */
 static void esp_tx_thread(void *a, void *b, void *c)
 {
@@ -321,9 +337,12 @@ static void usbd_msg_cb(struct usbd_context *const ctx, const struct usbd_msg *m
 	}
 
 	if (msg->type == USBD_MSG_CDC_ACM_LINE_CODING) {
-		uint32_t baud;
+		uint32_t baud = 0;
 
-		if (uart_line_ctrl_get(msg->dev, UART_LINE_CTRL_BAUD_RATE, &baud) == 0 && baud) {
+		if (uart_line_ctrl_get(msg->dev, UART_LINE_CTRL_BAUD_RATE, &baud) == 0 &&
+		    baud == TOUCH_BAUD) {
+			k_work_reschedule(&boot_work, K_MSEC(100));
+		} else if (baud) {
 			want_baud = baud;
 			k_work_submit(&baud_work);
 		}

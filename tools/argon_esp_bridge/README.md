@@ -19,5 +19,11 @@ An Argon without that bootloader needs it first, over SWD (nRF52840 DK Debug
 out, P20): particle_argon_bootloader-<ver>_s140_6.1.1.hex from
 github.com/adafruit/Adafruit_nRF52_Bootloader releases.
 
+To leave the bridge with no button press, open the port at 1200 baud (a
+"1200-baud touch"): it reboots into the UF2 bootloader and the ARGONBOOT drive
+appears for the anchor .uf2. The anchor app gets into the bootloader with
+`SN BOOT` on its console, so an Argon's ESP32 can be updated from the Pi with
+no buttons: SN BOOT -> bridge .uf2 -> esptool -> 1200 baud -> anchor .uf2.
+
 Logs go to RTT. Tested 2026-11-06: a 4 MB read-flash at 921600 in 52 s, two
 reads identical.
