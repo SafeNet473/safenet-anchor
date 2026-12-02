@@ -56,7 +56,13 @@ static void voice_up(const uint8_t *payload, size_t n)
 	(void)sn_esp_link_send(SN_T_VOICE_UP, payload, n); /* counted by the link */
 }
 
-/* Link rx thread. Root messages only, already checked. */
+/* "SN ESP ..." on the USB console: the line goes to our ESP32 (sn_prov). */
+static int prov_to_esp(const char *line, size_t n)
+{
+	return sn_esp_link_send(SN_T_PROV, line, (uint8_t)n);
+}
+
+/* Link rx thread. Root messages, and our ESP32's SN_T_PROV replies; already checked. */
 static void from_esp(const sn_hdr_t *h, const uint8_t *body, size_t n)
 {
 	const uint8_t *p = body + sizeof(*h);
@@ -75,6 +81,9 @@ static void from_esp(const sn_hdr_t *h, const uint8_t *body, size_t n)
 	}
 	case SN_T_VOICE_DATA:
 		sn_voice_data(p, h->len);
+		break;
+	case SN_T_PROV:
+		sn_prov_from_esp((const char *)p, h->len);
 		break;
 	case SN_T_VOICE_CLOSE: {
 		sn_voice_close_t c;
@@ -177,6 +186,7 @@ int main(void)
 	if (err) {
 		return 0;
 	}
+	sn_prov_set_esp_link(prov_to_esp);
 	gpio_pin_configure_dt(&led, GPIO_OUTPUT_INACTIVE);
 
 	err = bt_enable(NULL);

@@ -24,6 +24,7 @@
 
 #include "safenet_proto.h"
 #include "sn_link.h"
+#include "sn_prov/sn_prov_proto.h"
 #include "sn_esp.h"
 #include "sn_anchor.h"
 #include "sn_voice_relay.h"
@@ -57,6 +58,30 @@ static const char *type_name(uint8_t t)
 	}
 }
 
+/* One provisioning reply to our nRF, which prints it on its USB console. Sent
+ * before returning: SET and ERASE reboot 300 ms later. Its own frame buffer:
+ * down_task may be writing at the same time (uart_write_bytes keeps whole
+ * writes apart). */
+static void prov_reply(const char *line)
+{
+	static uint8_t body[sizeof(sn_hdr_t) + SN_PROV_LINE_MAX];
+	static uint8_t frame[SN_LINK_FRAME_MAX(sizeof(body))];
+	size_t len = strnlen(line, SN_PROV_LINE_MAX);
+	sn_hdr_t h = {
+		.ver = SN_PROTO_VER, .src_id = my_anchor_id, .dest_id = my_anchor_id,
+		.type = SN_T_PROV, .len = (uint8_t)len,
+	};
+
+	memcpy(body, &h, sizeof(h));
+	memcpy(body + sizeof(h), line, len);
+	len = sn_link_pack(body, sizeof(h) + len, frame);
+	if (len) {
+		uart_write_bytes(UART_PORT, frame, len);
+		uart_wait_tx_done(UART_PORT, pdMS_TO_TICKS(100));
+	}
+	ESP_LOGI(TAG, "-> PROV %s", line);
+}
+
 static void handle_body(const uint8_t *b, size_t n)
 {
 	sn_hdr_t h;
@@ -84,6 +109,21 @@ static void handle_body(const uint8_t *b, size_t n)
 				 h.src_id, st.uptime_s, st.adv_heard, st.link_dropped);
 			/* A provisioned nRF sets our company ID too (reboots once). */
 			sn_prov_esp_from_nrf(st.company);
+		}
+		return;
+	}
+
+	if (h.type == SN_T_PROV) {
+		/* "SN ESP ..." from the host, through our nRF: never on the mesh. */
+		char line[SN_PROV_LINE_MAX + 1];
+
+		if (h.len <= SN_PROV_LINE_MAX) {
+			memcpy(line, b + sizeof(h), h.len);
+			line[h.len] = '\0';
+			ESP_LOGI(TAG, "<- PROV %s", line);
+			if (!sn_prov_esp_line_to(line, prov_reply)) {
+				prov_reply("SN-ERR not a provisioning line");
+			}
 		}
 		return;
 	}

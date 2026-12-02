@@ -56,6 +56,17 @@ company ID from the nRF's status frame and restarts once, so an Argon's ESP32
 needs no USB. Unprovisioned boards use the build's `CONFIG_SN_COMPANY_ID` and
 `CONFIG_SN_ANCHOR_ID`.
 
+The host reaches the ESP32 through the nRF's console: `SN ESP?` answers with
+the ESP32's own `SN-PROV ... kind=esp32 ... mesh=<layer>` line (0 = not on a
+mesh), and `SN ESP SET|ERASE` run there. `SN ERASE` on the nRF erases both.
+Lines travel as `SN_T_PROV` frames on their UART. An ESP32 erased on its own
+takes the company back from the nRF within seconds.
+
+Updating firmware needs no buttons either: `SN BOOT` puts the nRF in its UF2
+bootloader; for the ESP32, copy the bridge (`tools/argon_esp_bridge`), run
+esptool, then open the bridge at 1200 baud to get back to the bootloader for
+the anchor .uf2.
+
 ## Tests
 
 ```sh
