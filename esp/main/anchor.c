@@ -8,6 +8,8 @@
  * lost. The root learns which anchor ESP relayed it from the mesh source MAC.
  *
  * Voice takes its own way through sn_voice_relay.c in both directions.
+ * Root -> nRF: VOICE_* (sn_voice_relay.c) and SN_T_CMD reminders, forwarded
+ * unchanged.
  */
 #include <stdio.h>
 #include <string.h>
@@ -264,8 +266,14 @@ static void down_task(void *arg)
 			continue;
 		}
 		memcpy(&h, buf, sizeof(h));
-		if (h.ver != SN_PROTO_VER || sizeof(h) + h.len != d.size ||
-		    !sn_voice_relay_from_root(&h, buf, d.size)) {
+		if (h.ver != SN_PROTO_VER || sizeof(h) + h.len != d.size) {
+			n_bad++;
+		} else if (h.type == SN_T_CMD) {
+			/* A reminder for wearable dest_id: our nRF advertises it. */
+			ESP_LOGI(TAG, "<- root CMD wearable=%u len=%u", h.dest_id, h.len);
+			anchor_nrf_send(buf, d.size);
+			sn_led_flicker();
+		} else if (!sn_voice_relay_from_root(&h, buf, d.size)) {
 			n_bad++;
 		}
 	}
