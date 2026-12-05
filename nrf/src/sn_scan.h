@@ -18,6 +18,7 @@ struct sn_heard {
 	uint16_t event_seq; /* from sn_adv_t, host byte order */
 	uint8_t  event_kind; /* enum sn_event_kind of event_seq (SN_EVT_KIND_MASK applied) */
 	uint8_t  flags;      /* SN_WEAR_F_* from the advertisement */
+	uint8_t  remind_ack; /* sn_adv_t.remind_ack: last reminder seq played, 0 = none */
 	bool     has_batt;   /* the advertisement carried the battery Service Data */
 	sn_batt_t batt;      /* valid if has_batt */
 };

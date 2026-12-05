@@ -136,7 +136,10 @@ struct parsed {
 	sn_batt_ad_t batt; /* uuid 0 if absent */
 };
 
-/* Wearables put the battery Service Data after sn_adv_t, so keep parsing past it. */
+/* Wearables put the battery Service Data after sn_adv_t, so keep parsing past it.
+ * Only exactly 8 bytes of manufacturer data is a wearable: other anchors'
+ * reminder advertisements (sn_remind_adv_t, 3 + 3n bytes) never are. Those are
+ * ADV_NONCONN_IND too, and sn_remind_adv_t's 'R' is a valid wearable ID. */
 static bool parse_ad(struct bt_data *d, void *user_data)
 {
 	struct parsed *p = user_data;
@@ -183,6 +186,7 @@ static void device_found(const bt_addr_le_t *addr, int8_t rssi, uint8_t type,
 		.event_seq = sys_le16_to_cpu(adv.event_seq),
 		.event_kind = adv.event_kind & SN_EVT_KIND_MASK,
 		.flags = adv.event_kind & SN_WEAR_F_MASK,
+		.remind_ack = adv.remind_ack,
 		.has_batt = p.batt.uuid != 0,
 		.batt = p.batt.batt,
 	};

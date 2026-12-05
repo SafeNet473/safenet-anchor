@@ -13,6 +13,7 @@ struct acc {
 	uint16_t n;          /* not saturated here: the average needs the real count */
 	uint16_t event_seq;
 	uint8_t  flags;      /* latest */
+	uint8_t  remind_ack; /* latest */
 	bool     has_batt;
 	sn_batt_t batt;      /* latest that carried one */
 };
@@ -49,6 +50,7 @@ void sn_sightings_add(const struct sn_heard *h)
 	a->rssi_max = MAX(a->rssi_max, h->rssi);
 	a->event_seq = h->event_seq;
 	a->flags = h->flags;
+	a->remind_ack = h->remind_ack;
 	if (h->has_batt) {
 		a->has_batt = true;
 		a->batt = h->batt;
@@ -74,6 +76,7 @@ size_t sn_sightings_take(sn_sighting_t *out, size_t max)
 			.batt_pct = a->has_batt ? a->batt.pct : SN_BATT_PCT_UNKNOWN,
 			.batt_state = a->has_batt ? a->batt.state : SN_BATT_ST_UNKNOWN,
 			.batt_vbat20 = a->has_batt ? a->batt.vbat20 : 0,
+			.remind_ack = a->remind_ack,
 		};
 	}
 	n_win = 0;

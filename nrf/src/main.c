@@ -8,6 +8,8 @@
  *                   advertised event_seq changes (fall / SOS)
  *   SN_T_NRF_STATUS every SN_NRF_STATUS_MS, so the ESP knows our anchor ID and
  *                   that we're alive even with no wearable around
+ * From the root: VOICE_* (sn_voice) and SN_T_CMD reminders, which we
+ * advertise until the wearable acks them (sn_remind).
  * The ESP forwards all but NRF_STATUS through the mesh to the root. It also
  * delivers the root's VOICE_* messages here.
  *
@@ -31,6 +33,7 @@
 #include "sn_scan.h"
 #include "sn_sightings.h"
 #include "sn_voice.h"
+#include "sn_remind.h"
 #include "sn_txpower.h"
 
 LOG_MODULE_REGISTER(anchor, LOG_LEVEL_INF);
@@ -85,6 +88,15 @@ static void from_esp(const sn_hdr_t *h, const uint8_t *body, size_t n)
 	case SN_T_PROV:
 		sn_prov_from_esp((const char *)p, h->len);
 		break;
+	case SN_T_CMD: {
+		sn_cmd_remind_t c;
+
+		if (h->len == sizeof(c)) {
+			memcpy(&c, p, sizeof(c));
+			sn_remind_cmd(&c);
+		}
+		break;
+	}
 	case SN_T_VOICE_CLOSE: {
 		sn_voice_close_t c;
 
@@ -126,6 +138,7 @@ static void on_heard(const struct sn_heard *h)
 	}
 	le->known = true;
 	le->seq = h->event_seq;
+	sn_remind_heard(h->wearable_id, h->remind_ack);
 	sn_sightings_add(h);
 }
 
@@ -162,6 +175,7 @@ static void console_thread(void *a, void *b, void *c)
 			rerr = sn_voice_link_info(&rssi, &cdbm, &q);
 			LOG_INF("stream %u state %u: wearable rssi=%d dBm (%d), our tx %d dBm (want %d)",
 				st.stream_id, st.state, rssi, rerr, cdbm, sn_voice_tx_power());
+			LOG_INF("reminders pending: %d", sn_remind_pending());
 			LOG_INF("cis: tx_unacked=%u flushed=%u last_sub=%u retx=%u crc=%u "
 				"rx_unreceived=%u dup=%u", q.tx_unacked, q.tx_flushed, q.tx_last_sub,
 				q.retransmitted, q.crc_error, q.rx_unreceived, q.duplicate);
@@ -200,6 +214,7 @@ int main(void)
 	if (IS_ENABLED(CONFIG_SN_VOICE_LOOPBACK)) {
 		LOG_WRN("voice loopback test build: no calls, frames are echoed to the root");
 	}
+	sn_remind_init();
 	sn_scan_start(on_heard);
 
 	/* Status at boot, then every SN_NRF_STATUS_MS. */

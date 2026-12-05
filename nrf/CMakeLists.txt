@@ -4,7 +4,7 @@ project(safenet_anchor_nrf)
 
 # Protocol, provisioning and shared nRF code: common/ (safenet-common).
 set(SN_COMMON ${CMAKE_CURRENT_SOURCE_DIR}/../common)
-target_sources(app PRIVATE src/main.c src/sn_esp_link.c src/sn_scan.c src/sn_sightings.c
+target_sources(app PRIVATE src/main.c src/sn_esp_link.c src/sn_scan.c src/sn_sightings.c src/sn_remind.c
   ${SN_COMMON}/nrf/sn_txpower.c
   # Provisioning: company ID and anchor ID set by the totem (sn_prov/).
   ${SN_COMMON}/nrf/sn_prov.c
