@@ -7,9 +7,11 @@ Audio, LC3 and encryption are safenet-rpi's tools/sn_pc_call.py.
 
   python3 bt40_call.py                 wait for SOS or a fall, then call here
   python3 bt40_call.py --call 91       call wearable 91 (SN_REMOTE_CALL builds)
-  python3 bt40_call.py --call 91 --sweep 3,8,20 --dwell 10 --rounds 3 --csv walk.csv
-                                       step the TX power during the call
-Commands while it runs: p <dBm>, a <0|1> (antenna), call <id>, end, q
+  python3 bt40_call.py --call 91 --mute --sweep 20 --phys 1,2 --csv spot1.csv
+                                       compare 1M and 2M at this spot
+  python3 bt40_call.py --call 91 --mute --sweep 3,20 --ants 0,1 --csv spot1.csv
+                                       compare powers and antenna settings
+Commands while it runs: p <dBm>, a <0|1> (antenna), phy <1|2> (next call), call <id>, end, q
 
 The grace period (5 s SOS, 20 s fall) and its probes work as on the root; green
 cancels. No echo cancellation: use headphones, or --tone to send a tone.
@@ -34,12 +36,12 @@ LC3 = os.path.join(WS, "archive/anchors_test/.voice-build/liblc3.so")
 
 T_ALERT, T_CMD, T_SIGHT, T_STATUS, T_OPEN, T_STATE = 3, 4, 6, 7, 8, 11
 T_BENCH_CMD, T_BENCH_STAT = 0x70, 0x71          # sn_bench.h
-OP_VOICE_DBM, OP_ADV_DBM, OP_ANT = 1, 2, 3
+OP_VOICE_DBM, OP_ADV_DBM, OP_ANT, OP_PHY = 1, 2, 3, 4
 ALERT = struct.Struct("<BBHb")
 SIGHT = struct.Struct("<BbbBHBBBBB")
 OPEN = struct.Struct("<BBHHBBBB")
 STATE = struct.Struct("<BBBBHHHHHBB")
-STAT = struct.Struct("<bbbbBBIIIIIH")
+STAT = struct.Struct("<bbbbBBIIIIIHBB")
 PROBE = struct.Struct("<IHHH")
 EVT_FALL, EVT_SOS, EVT_CANCEL = 1, 2, 3
 GRACE = {EVT_FALL: 20.0, EVT_SOS: 5.0}
@@ -211,7 +213,20 @@ class Bench(pc.Call):
         return None if not v or not s else dict(
             t=time.time(), up=v[7], up_miss=v[8], sent=v[4], late=v[5], under=v[6],
             reconnects=v[10], want=s[0], dbm=s[1], rssi=s[3] if s[4] else None, ant=s[5],
-            unacked=s[6], flushed=s[7], retx=s[8], crc=s[9], unrecv=s[10])
+            unacked=s[6], flushed=s[7], retx=s[8], crc=s[9], unrecv=s[10],
+            acl_phy=s[12], phy=s[13])
+
+    def wait_up(self, timeout):
+        """True once the call is live, False if it ended or never came up."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end and not self.ended.is_set():
+            if self.live:
+                return True
+            time.sleep(0.05)
+        if self.open_stream is not None:
+            self.end_call()
+            self.ended.wait(3)
+        return False
 
     def start(self):
         for f in (self.rx_loop, self.mic_loop):
@@ -243,7 +258,7 @@ def report(b, period=5):
         cur = b.snap()
         if cur and prev:
             d = compare(prev, cur)
-            print(f"  {cur['dbm']:+d} dBm (asked {cur['want']:+d}) ant {cur['ant']} | wearable "
+            print(f"  {cur['phy']}M {cur['dbm']:+d} dBm (asked {cur['want']:+d}) ant {cur['ant']} | wearable "
                   f"{cur['rssi']} dBm | " + (f"lost down {d['down_loss']:.1f}% up {d['up_loss']:.1f}%, "
                   f"resent {d['retx']:.0f}%" if d else "reconnected"), flush=True)
         elif not cur:
@@ -256,40 +271,66 @@ def report(b, period=5):
         prev = cur
 
 
-def sweep(b, powers, dwell, rounds, path):
-    """Same call, same place, TX power stepped in turn: only the FEM's output changes."""
+def sweep(b, call, a):
+    """Same spot, one thing changed at a time. A new call per PHY (it can't change
+    during one); antenna and power change inside the call."""
+    powers = [int(x) for x in a.sweep.split(",")]
+    phys = [int(x) for x in a.phys.split(",")] if a.phys else [a.phy]
+    ants = [int(x) for x in a.ants.split(",")] if a.ants else [a.ant or 0]
     rows, tot = [], collections.defaultdict(list)
-    for r in range(rounds):
-        for dbm in (powers if r % 2 == 0 else powers[::-1]):
-            b.bench(OP_VOICE_DBM, dbm)
-            time.sleep(2.5)  # the change, and a fresh report of it
-            a = b.snap()
-            if b.ended.wait(dwell):
-                print("call ended during the sweep", flush=True)
-                break
-            z = b.snap()
-            d = compare(a, z) if a and z else None
-            row = dict(round=r + 1, asked=dbm, dbm=z and z["dbm"], rssi=z and z["rssi"],
-                       down_loss=d and round(d["down_loss"], 2), up_loss=d and round(d["up_loss"], 2),
-                       resent=d and round(d["retx"], 1))
-            rows.append(row)
-            if d:
-                tot[dbm].append(d)
-            print("SWEEP", row, flush=True)
-        if b.ended.is_set():
-            break
-    print("\npower   down lost   up lost   resent   (mean)")
-    for dbm in powers:
-        x = tot[dbm]
-        if x:
-            m = [sum(d[k] for d in x) / len(x) for k in ("down_loss", "up_loss", "retx")]
-            print(f"{dbm:+3d} dBm  {m[0]:7.2f}%  {m[1]:7.2f}%  {m[2]:6.0f}%")
-    if path and rows:
-        with open(path, "w", newline="") as f:
-            w = csv.DictWriter(f, rows[0].keys())
-            w.writeheader()
-            w.writerows(rows)
-        print("saved", path)
+    for r in range(a.rounds):
+        for phy in (phys if r % 2 == 0 else phys[::-1]):
+            steps = [(ant, dbm) for ant in ants for dbm in powers]
+            b.bench(OP_PHY, phy)
+            b.bench(OP_VOICE_DBM, a.power)
+            b.bench(OP_ANT, ants[0])
+            time.sleep(0.2)
+            up = False
+            for _ in range(2):  # the link may need a second try far away
+                if call(a.call, grace=0) and b.wait_up(8):
+                    up = True
+                    break
+            for ant, dbm in (steps if r % 2 == 0 else steps[::-1]):
+                row = dict(round=r + 1, phy=phy, ant=ant, asked=dbm, dbm=None, rssi=None,
+                           down_loss=None, up_loss=None, resent=None, result="no call")
+                if up and b.open_stream is not None:
+                    b.bench(OP_ANT, ant)
+                    b.bench(OP_VOICE_DBM, dbm)
+                    time.sleep(2.5)  # the change, and a fresh report of it
+                    x = b.snap()
+                    ended = b.ended.wait(a.dwell)
+                    z = b.snap()
+                    d = compare(x, z) if x and z and not ended else None
+                    if z:
+                        row.update(dbm=z["dbm"], rssi=z["rssi"])
+                        if z["phy"] and z["phy"] != phy:
+                            print(f"  warning: asked for {phy}M, link is {z['phy']}M")
+                    row["result"] = "ok" if d else "call lost" if ended else "reconnected"
+                    if d:
+                        row.update(down_loss=round(d["down_loss"], 2),
+                                   up_loss=round(d["up_loss"], 2), resent=round(d["retx"], 1))
+                rows.append(row)
+                if a.csv:  # after every step, so stopping early keeps the rest
+                    with open(a.csv, "w", newline="") as f:
+                        w = csv.DictWriter(f, rows[0].keys())
+                        w.writeheader()
+                        w.writerows(rows)
+                tot[(phy, ant, dbm)].append(row)
+                print("SWEEP", " ".join(f"{k}={v}" for k, v in row.items()), flush=True)
+            if b.open_stream is not None:
+                b.end_call()
+                b.ended.wait(3)
+            time.sleep(6)  # the wearable refuses a new call for 5 s
+    print("\nPHY  ant  power    held   down lost  up lost  resent  wearable")
+    for (phy, ant, dbm), x in sorted(tot.items()):
+        ok = [y for y in x if y["result"] == "ok"]
+        mean = [sum(y[k] for y in ok) / len(ok) for k in ("down_loss", "up_loss", "resent")] if ok else None
+        rs = [y["rssi"] for y in x if y["rssi"] is not None]
+        print(f"{phy}M   {ant}    {dbm:+3d} dBm  {len(ok)}/{len(x)}   " +
+              (f"{mean[0]:7.2f}%  {mean[1]:6.2f}%  {mean[2]:5.0f}%" if mean else f"{'-':>8}  {'-':>7}  {'-':>6}")
+              + (f"   {sum(rs) / len(rs):.0f} dBm" if rs else ""))
+    if a.csv and rows:
+        print("saved", a.csv)
 
 
 def main():
@@ -301,6 +342,9 @@ def main():
     ap.add_argument("--mute", action="store_true", help="send silence instead of the mic")
     ap.add_argument("--mic-gain", type=float, default=-15, help="this computer's mic, dB")
     ap.add_argument("--power", type=int, default=20, help="starting TX power, dBm at the antenna")
+    ap.add_argument("--phy", type=int, choices=(1, 2), default=1, help="1M (range) or 2M")
+    ap.add_argument("--phys", help="PHYs to compare in the sweep, e.g. 1,2")
+    ap.add_argument("--ants", help="antenna settings to compare in the sweep, e.g. 0,1")
     ap.add_argument("--ant", type=int, choices=(0, 1), help="ANT_SEL level")
     ap.add_argument("--sweep", help="TX powers to step through, e.g. 3,8,20")
     ap.add_argument("--dwell", type=float, default=10)
@@ -310,28 +354,26 @@ def main():
     b = Bench(a)
     b.start()
     b.bench(OP_VOICE_DBM, a.power)
+    b.bench(OP_PHY, a.phy)
     if a.ant is not None:
         b.bench(OP_ANT, a.ant)
     threading.Thread(target=report, args=(b,), daemon=True).start()
 
-    def call(wid):
+    def call(wid, grace=GRACE[EVT_SOS]):
         end = time.monotonic() + 20
         while wid not in b.sights or time.monotonic() - b.sights[wid][0] > 3:
             if time.monotonic() > end:
                 print(f"wearable {wid} not heard", flush=True)
                 return False
             time.sleep(0.1)
-        b.open_call(wid, 0, GRACE[EVT_SOS])
+        b.open_call(wid, 0, grace)
         return True
 
     try:
         if a.sweep:
-            if a.call and not call(a.call):
-                return 1
-            print("sweep starts when the call is live", flush=True)
-            while not b.live:
-                time.sleep(0.1)
-            sweep(b, [int(x) for x in a.sweep.split(",")], a.dwell, a.rounds, a.csv)
+            if not a.call:
+                ap.error("--sweep needs --call ID")
+            sweep(b, call, a)
             return 0
         if a.call:
             call(a.call)
@@ -347,14 +389,16 @@ def main():
                     b.bench(OP_VOICE_DBM, int(w[1]))
                 elif w[0] == "a":
                     b.bench(OP_ANT, int(w[1]))
+                elif w[0] == "phy":
+                    b.bench(OP_PHY, int(w[1]))
                 elif w[0] == "call":
                     call(int(w[1]))
                 elif w[0] == "end":
                     b.end_call()
                 else:
-                    print("p <dBm>, a <0|1>, call <id>, end, q")
+                    print("p <dBm>, a <0|1>, phy <1|2>, call <id>, end, q")
             except (IndexError, ValueError):
-                print("p <dBm>, a <0|1>, call <id>, end, q")
+                print("p <dBm>, a <0|1>, phy <1|2>, call <id>, end, q")
     except KeyboardInterrupt:
         pass
     finally:

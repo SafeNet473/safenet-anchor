@@ -12,6 +12,7 @@ enum sn_bench_op {
 	SN_BENCH_VOICE_DBM = 1, /* power at the antenna for the voice link */
 	SN_BENCH_ADV_DBM   = 2, /* same, for a reminder advertisement now on air */
 	SN_BENCH_ANT       = 3, /* nRF21540 ANT_SEL level, 0 or 1 */
+	SN_BENCH_PHY       = 4, /* 1 or 2 (LE 1M / 2M), from the next link on */
 };
 
 typedef struct __attribute__((packed)) {
@@ -28,6 +29,7 @@ typedef struct __attribute__((packed)) {
 	uint8_t  ant;
 	uint32_t tx_unacked, tx_flushed, retx, crc_err, rx_unreceived; /* CIS, since it came up */
 	uint16_t link_bad;  /* damaged frames from the laptop (wraps) */
+	uint8_t  acl_phy, cis_phy; /* in use now: 1 = 1M, 2 = 2M, 0 = no link */
 } sn_bench_stat_t;
 
 void sn_bench_init(void);

@@ -35,6 +35,14 @@ config SN_ANCHOR_TX_POWER_DBM
 	help
 	  Power at the antenna. Above 8 needs a front-end module (bt40ne/).
 
+config SN_VOICE_PHY
+	int "PHY of the voice link: 2 = LE 2M, 1 = LE 1M"
+	range 1 2
+	default 2
+	help
+	  1M reaches further, 2M takes less air time. For 1M also set
+	  BT_AUTO_PHY_CENTRAL_NONE, or the ACL moves to 2M by itself.
+
 config SN_VOICE_RTN
 	int "CIS retransmissions per direction"
 	range 0 30

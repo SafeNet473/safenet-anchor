@@ -51,6 +51,7 @@ static volatile bool acl_up, cis_up, connecting;
 static bool scan_paused; /* supervisor thread only */
 static volatile int8_t link_dbm = CONFIG_SN_ANCHOR_TX_POWER_DBM;
 static volatile bool txp_dirty;
+static volatile uint8_t link_phy = CONFIG_SN_VOICE_PHY;
 static volatile int8_t sel_conn = SN_TXP_NONE;
 static volatile uint8_t last_disc_reason;
 static uint16_t tx_seq;
@@ -418,6 +419,7 @@ static void start_attempt(int64_t now)
 	}
 	tx_qos.sdu = s.frame_len;
 	rx_qos.sdu = s.frame_len;
+	tx_qos.phy = rx_qos.phy = link_phy == 1 ? BT_GAP_LE_PHY_1M : BT_GAP_LE_PHY_2M;
 	if (bt_iso_cig_create(&cig_param, &cig)) {
 		cig = NULL;
 		return;
@@ -494,6 +496,12 @@ static void supervisor(void *a, void *b, void *c)
 		} else if (acl_up && !cis_up && !s.cis_requested) {
 			struct bt_iso_connect_param p = {.acl = conn_ref, .iso_chan = &iso_chan};
 
+#if defined(CONFIG_BT_USER_PHY_UPDATE)
+			/* The ACL comes up on 1M. */
+			if (link_phy == 2) {
+				(void)bt_conn_le_phy_update(conn_ref, BT_CONN_LE_PHY_PARAM_2M);
+			}
+#endif
 			s.cis_requested = true;
 			s.cis_deadline_ms = now + CIS_SETUP_MS;
 			if (bt_iso_chan_connect(&p, 1)) {
@@ -545,7 +553,6 @@ int sn_voice_init(sn_voice_state_cb_t sc, sn_voice_up_cb_t uc)
 {
 	state_cb = sc;
 	up_cb = uc;
-	tx_qos.phy = rx_qos.phy = BT_GAP_LE_PHY_2M;
 	tx_qos.rtn = rx_qos.rtn = CONFIG_SN_VOICE_RTN;
 	tx_qos.sdu = rx_qos.sdu = SN_VOICE_FRAME_OCTETS;
 	iso_chan.ops = &iso_ops;
@@ -643,6 +650,33 @@ void sn_voice_set_tx_power(int8_t dbm)
 int8_t sn_voice_tx_power(void)
 {
 	return link_dbm;
+}
+
+void sn_voice_set_phy(uint8_t phy)
+{
+	if (phy == 1 || phy == 2) {
+		link_phy = phy;
+	}
+}
+
+void sn_voice_phys(uint8_t *acl, uint8_t *cis)
+{
+	struct bt_conn_info ci;
+	struct bt_iso_info ii;
+
+	*acl = *cis = 0;
+	k_mutex_lock(&lock, K_FOREVER);
+#if defined(CONFIG_BT_USER_PHY_UPDATE)
+	if (conn_ref && acl_up && bt_conn_get_info(conn_ref, &ci) == 0) {
+		*acl = ci.le.phy->tx_phy;
+	}
+#else
+	ARG_UNUSED(ci);
+#endif
+	if (cis_up && bt_iso_chan_get_info(&iso_chan, &ii) == 0) {
+		*cis = ii.unicast.central.phy;
+	}
+	k_mutex_unlock(&lock);
 }
 
 int sn_voice_link_info(int8_t *rssi, int8_t *conn_dbm, struct sn_iso_quality *q)

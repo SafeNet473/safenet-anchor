@@ -51,6 +51,9 @@ void sn_bench_cmd(const uint8_t *payload, size_t n)
 			gpio_pin_set_dt(&ant_sel, ant);
 		}
 		break;
+	case SN_BENCH_PHY:
+		sn_voice_set_phy(c.val);
+		break;
 	default:
 		break;
 	}
@@ -73,5 +76,6 @@ void sn_bench_report(void)
 	s.rx_unreceived = sys_cpu_to_le32(q.rx_unreceived);
 	sn_esp_link_stats(&link);
 	s.link_bad = sys_cpu_to_le16((uint16_t)link.rx_bad);
+	sn_voice_phys(&s.acl_phy, &s.cis_phy);
 	(void)sn_esp_link_send(SN_T_BENCH_STAT, &s, sizeof(s));
 }

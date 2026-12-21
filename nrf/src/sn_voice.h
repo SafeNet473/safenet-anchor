@@ -72,6 +72,12 @@ void sn_voice_get_state(sn_voice_state_t *out);
 void sn_voice_set_tx_power(int8_t dbm);
 int8_t sn_voice_tx_power(void);
 
+/* PHY for the next links, 1 (1M) or 2 (2M), from CONFIG_SN_VOICE_PHY. A link
+ * already up keeps its own. */
+void sn_voice_set_phy(uint8_t phy);
+/* PHYs in use now, as BT_GAP_LE_PHY_*; 0 without a link. */
+void sn_voice_phys(uint8_t *acl, uint8_t *cis);
+
 /* RSSI of the wearable's packets, the level the controller chose for us, and
  * the CIS's quality counters (zero without a CIS). Returns the RSSI read's
  * result. Sends HCI commands: call from a thread. */

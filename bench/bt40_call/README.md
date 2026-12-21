@@ -5,8 +5,11 @@ straight to a laptop. `bt40_call.py` stands in for the ESP32, mesh, root and Pi.
 
     nrf/bt40ne/build.sh                  # build/bt40ne: flash ipc_radio (net core) and nrf (app core) over SWD
     python3 bench/bt40_call/bt40_call.py                 # wait for SOS / a fall
-    python3 bench/bt40_call/bt40_call.py --call 92 --sweep 3,8,20 --dwell 10 --rounds 3 --csv spot1.csv
+    python3 bench/bt40_call/bt40_call.py --call 92 --mute --sweep 20 --phys 1,2 --dwell 15 --csv spot1.csv
 
+- `--sweep` compares settings at one spot: `--phys 1,2` (a new call per PHY), `--ants 0,1` and
+  powers (inside a call). Each step ends as ok / reconnected / call lost / no call; the CSV is
+  rewritten after every step. The line above takes 3 to 4 minutes. `--phy 1|2` for a plain call.
 - One cable: J17 (UART + power). SW6 switch 2 (CTS) OFF: that line is the FEM's TX_EN. SW7 on, SW8 off.
 - Logs: RTT on the app core. Needs `safenet-rpi` next to this repo and a `liblc3.so` (`--lc3`).
 - Erasing a core clears UICR: write APPROTECT (and SECUREAPPROTECT) back to 0x50FA50FA before a
@@ -32,6 +35,11 @@ bypass, so "FEM off" can't be tested on this board, and the receive gain (LNA) c
 Which ANT_SEL level is the u.FL is not known yet. Same day, call with wearable 92 on the desk (one
 5 s step each): under 0.5 % lost both ways at every power, SDUs resent 32 / 18 / 10 % at
 +3 / +8 / +20 dBm. Too close and too short to compare: do it at range.
+
+LE 1M against 2M, same day, on the desk at +20 dBm (three 15 s steps each): both 3/3 held, under
+0.1 % lost, 4 % and 3 % resent. 1M first dropped calls and crashed the wearable; that took the
+wearable's `crash-record` branch (no scan or flash writes during a call, and
+`CONFIG_BT_CONN_TX_NOTIFY_WQ`, also set here). An older wearable image will still do it.
 
 ## Open
 Twice the anchor stopped sending on the UART and started again when the debugger connected. The
