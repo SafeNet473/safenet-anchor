@@ -1,0 +1,34 @@
+# BT40NE anchor: calls to this computer, and what its FEM is worth
+
+Fanstel BT40NE (nRF5340 + nRF21540) on an EVM-BT40-V1 running the anchor firmware, wired
+straight to a laptop. `bt40_call.py` stands in for the ESP32, mesh, root and Pi.
+
+    nrf/bt40ne/build.sh                  # build/bt40ne: flash ipc_radio (net core) and nrf (app core) over SWD
+    python3 bench/bt40_call/bt40_call.py                 # wait for SOS / a fall
+    python3 bench/bt40_call/bt40_call.py --call 92 --sweep 3,8,20 --dwell 10 --rounds 3 --csv spot1.csv
+
+- One cable: J17 (UART + power). SW6 switch 2 (CTS) OFF: that line is the FEM's TX_EN. SW7 on, SW8 off.
+- Logs: RTT on the app core. Needs `safenet-rpi` next to this repo and a `liblc3.so` (`--lc3`).
+- Erasing a core clears UICR: write APPROTECT (and SECUREAPPROTECT) back to 0x50FA50FA before a
+  reset, or the chip locks.
+
+## Power
+20 dBm at the antenna is Fanstel's FCC setting (SoC 0 dBm + 20 dB); the firmware won't go above it.
++3 dBm is what a bare nRF5340 reaches, +8 dBm what the Argon anchors used. The nRF21540 has no
+bypass, so "FEM off" can't be tested on this board, and the receive gain (LNA) can't be switched out.
+
+## Results
+2026-12-21, on the desk, laptop RSSI of the anchor's advertising (median):
+
+| ANT_SEL | +3 dBm | +8 dBm | +20 dBm |
+|---|---|---|---|
+| 0 | -44 | -37 | -24 |
+| 1 | -42 | -36 | -18 |
+
+Which ANT_SEL level is the u.FL is not known yet. Same day, call with wearable 92 on the desk (one
+5 s step each): under 0.5 % lost both ways at every power, SDUs resent 32 / 18 / 10 % at
++3 / +8 / +20 dBm. Too close and too short to compare: do it at range.
+
+## Open
+Once, the anchor stopped sending on the UART until a debugger reset it. Not reproduced; the log
+backend was in blocking mode then and now drops instead, which may or may not have been the cause.

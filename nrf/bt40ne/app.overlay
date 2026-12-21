@@ -1,0 +1,80 @@
+/* Fanstel BT40NE (nRF5340 + nRF21540 FEM) on an EVM-BT40-V1, as a bench anchor.
+ * Used instead of boards/nrf5340dk_nrf5340_cpuapp.overlay (see build.sh).
+ *
+ * The ESP link is uart0 on the EVM's CP2102 (J17): P0.20 TX, P0.22 RX, no flow
+ * control, straight to a laptop running bench/bt40_call. Logs go to RTT.
+ * The console (test keys) sits on uart1 at P1.12 TX / P1.13 RX, normally open.
+ *
+ * FEM pins, from the module's pin table and the factory demo's pin setup.
+ * (The datasheet's sample devicetree says MODE = P0.24: wrong, that is SW2.)
+ * TX_EN P0.21 is also the EVM's CTS line: SW6 switch 2 (CTS) must be OFF, or
+ * the CP2102 drives against it. */
+/ {
+	aliases {
+		sn-esp-uart = &uart0;
+	};
+	chosen {
+		zephyr,console = &uart1;
+		zephyr,shell-uart = &uart1;
+		zephyr,uart-mcumgr = &uart1;
+		zephyr,bt-mon-uart = &uart1;
+		zephyr,bt-c2h-uart = &uart1;
+	};
+	zephyr,user {
+		ant-sel-gpios = <&gpio1 5 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+&gpio_fwd {
+	nrf21540-gpio-if {
+		gpios = <&gpio0 21 0>,	/* tx-en */
+			<&gpio0 27 0>,	/* rx-en */
+			<&gpio0 26 0>,	/* pdn */
+			<&gpio1 4 0>;	/* mode */
+	};
+};
+
+&pinctrl {
+	uart0_bt40_default: uart0_bt40_default {
+		group1 { psels = <NRF_PSEL(UART_TX, 0, 20)>; };
+		group2 { psels = <NRF_PSEL(UART_RX, 0, 22)>; bias-pull-up; };
+	};
+	uart0_bt40_sleep: uart0_bt40_sleep {
+		group1 {
+			psels = <NRF_PSEL(UART_TX, 0, 20)>, <NRF_PSEL(UART_RX, 0, 22)>;
+			low-power-enable;
+		};
+	};
+	uart1_bt40_default: uart1_bt40_default {
+		group1 { psels = <NRF_PSEL(UART_TX, 1, 12)>; };
+		group2 { psels = <NRF_PSEL(UART_RX, 1, 13)>; bias-pull-up; };
+	};
+	uart1_bt40_sleep: uart1_bt40_sleep {
+		group1 {
+			psels = <NRF_PSEL(UART_TX, 1, 12)>, <NRF_PSEL(UART_RX, 1, 13)>;
+			low-power-enable;
+		};
+	};
+};
+
+&i2c1 { status = "disabled"; };
+/* Its default pins overlap the FEM's (P1.15) and ours (P1.12, P1.13). */
+&spi4 { status = "disabled"; };
+
+&uart0 {
+	status = "okay";
+	current-speed = <921600>; /* the CP2102's fastest standard rate */
+	/delete-property/ hw-flow-control;
+	pinctrl-0 = <&uart0_bt40_default>;
+	pinctrl-1 = <&uart0_bt40_sleep>;
+	pinctrl-names = "default", "sleep";
+};
+
+&uart1 {
+	status = "okay";
+	current-speed = <115200>;
+	/delete-property/ hw-flow-control;
+	pinctrl-0 = <&uart1_bt40_default>;
+	pinctrl-1 = <&uart1_bt40_sleep>;
+	pinctrl-names = "default", "sleep";
+};

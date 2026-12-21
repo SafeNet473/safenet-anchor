@@ -30,8 +30,10 @@ config SN_WIFI_CHANNEL
 
 config SN_ANCHOR_TX_POWER_DBM
 	int "TX power of the voice link (dBm)"
-	range -40 8
+	range -40 20
 	default 8
+	help
+	  Power at the antenna. Above 8 needs a front-end module (bt40ne/).
 
 config SN_VOICE_RTN
 	int "CIS retransmissions per direction"
@@ -49,6 +51,12 @@ config SN_COMPANY_ID
 	help
 	  Anchors only hear wearables with their own value. Use another one
 	  (e.g. 0xFFFE) for bench tests near a running SafeNet system.
+
+config SN_BENCH_LINK
+	bool "Test only: TX power and antenna commands over the ESP link"
+	help
+	  For an anchor wired straight to a laptop running bench/bt40_call,
+	  with no ESP32 (src/sn_bench.h).
 
 config SN_VOICE_LOOPBACK
 	bool "Test only: echo voice frames to the root instead of making a call"

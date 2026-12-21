@@ -35,6 +35,7 @@
 #include "sn_voice.h"
 #include "sn_remind.h"
 #include "sn_txpower.h"
+#include "sn_bench.h"
 
 LOG_MODULE_REGISTER(anchor, LOG_LEVEL_INF);
 
@@ -97,6 +98,11 @@ static void from_esp(const sn_hdr_t *h, const uint8_t *body, size_t n)
 		}
 		break;
 	}
+	case SN_T_BENCH_CMD:
+		if (IS_ENABLED(CONFIG_SN_BENCH_LINK)) {
+			sn_bench_cmd(p, h->len);
+		}
+		break;
 	case SN_T_VOICE_CLOSE: {
 		sn_voice_close_t c;
 
@@ -215,6 +221,9 @@ int main(void)
 		LOG_WRN("voice loopback test build: no calls, frames are echoed to the root");
 	}
 	sn_remind_init();
+	if (IS_ENABLED(CONFIG_SN_BENCH_LINK)) {
+		sn_bench_init();
+	}
 	sn_scan_start(on_heard);
 
 	/* Status at boot, then every SN_NRF_STATUS_MS. */
@@ -246,6 +255,9 @@ int main(void)
 
 		for (size_t i = 0; i < n; i++) {
 			queue_evt(SN_T_SIGHTING, &s[i], sizeof(s[i]));
+		}
+		if (IS_ENABLED(CONFIG_SN_BENCH_LINK)) {
+			sn_bench_report();
 		}
 		gpio_pin_set_dt(&led, n > 0 || (blink++ % 2) == 0);
 		if (n == 0) {

@@ -1,0 +1,10 @@
+/* BT40NE's nRF21540 on the network core, GPIO mode. Pins: see app.overlay. */
+/ {
+	nrf_radio_fem: nrf21540-fem {
+		compatible = "nordic,nrf21540-fem";
+		tx-en-gpios = <&gpio0 21 GPIO_ACTIVE_HIGH>;
+		rx-en-gpios = <&gpio0 27 GPIO_ACTIVE_HIGH>;
+		pdn-gpios = <&gpio0 26 GPIO_ACTIVE_HIGH>;
+		mode-gpios = <&gpio1 4 GPIO_ACTIVE_HIGH>;
+	};
+};
