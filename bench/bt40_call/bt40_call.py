@@ -17,6 +17,7 @@ cancels. No echo cancellation: use headphones, or --tone to send a tone.
 import argparse
 import collections
 import csv
+import math
 import os
 import struct
 import sys
@@ -48,11 +49,32 @@ REASONS = {0: "", 1: "ended here", 2: "wearable not heard", 3: "connection faile
 R_CANCELLED = 8
 
 
+class HighPass:
+    """150 Hz, 2nd order. A laptop mic input can carry rumble and DC far louder
+    than speech; sent on, it comes out of the wearable as static."""
+
+    def __init__(self, hz=150.0):
+        w = 2 * math.pi * hz / pc.RATE
+        al, c = math.sin(w) / math.sqrt(2), math.cos(w)
+        a0 = 1 + al
+        self.b0, self.a1, self.a2 = (1 + c) / 2 / a0, -2 * c / a0, (1 - al) / a0
+        self.x1 = self.x2 = self.y1 = self.y2 = 0.0
+
+    def __call__(self, pcm, gain):
+        out = []
+        for x in struct.unpack("<160h", pcm):
+            y = self.b0 * (x - 2 * self.x1 + self.x2) - self.a1 * self.y1 - self.a2 * self.y2
+            self.x2, self.x1, self.y2, self.y1 = self.x1, x, self.y1, y
+            out.append(max(-32768, min(32767, int(y * gain))))
+        return struct.pack("<160h", *out)
+
+
 class Bench(pc.Call):
     def __init__(self, a):
         super().__init__(argparse.Namespace(
             port=a.port, baud=921600, lc3=a.lc3, key=pc.DEV_KEY, keys="~/.safenet/voice_keys.json",
-            hangup_after=None, latency_ms=40, sip=False, tone=a.tone, level=-24, mic_gain=0))
+            hangup_after=None, latency_ms=40, sip=False, tone=a.tone or a.mute, level=-24,
+            mic_gain=a.mic_gain))
         self.a = a
         self.sights, self.stat, self.vstate = {}, None, None
         self.last_rx = 0.0
@@ -140,6 +162,23 @@ class Bench(pc.Call):
                 self.probe_down = (ok, miss)
             elif self.live:
                 self.play((first + i) & 0xFFFF, f)
+
+    def tone_frames(self):
+        if not self.a.mute:
+            yield from super().tone_frames()
+        t0, k = time.monotonic(), 0
+        while True:
+            yield bytes(2 * pc.PCM_N)
+            k += 1
+            time.sleep(max(0.0, t0 + k * pc.FRAME_US / 1e6 - time.monotonic()))
+
+    def mic_frames(self):
+        hp, gain = HighPass(), 10 ** (self.a.mic_gain / 20)
+        while True:
+            pcm = self.mic.stdout.read(2 * pc.PCM_N)
+            if len(pcm) < 2 * pc.PCM_N:
+                return
+            yield hp(pcm, gain)
 
     def mic_loop(self):
         """Mic (or tone) paces the downlink; probes until the call is live."""
@@ -259,6 +298,8 @@ def main():
     ap.add_argument("--lc3", default=LC3)
     ap.add_argument("--call", type=int, metavar="ID")
     ap.add_argument("--tone", action="store_true", help="send a tone instead of the mic")
+    ap.add_argument("--mute", action="store_true", help="send silence instead of the mic")
+    ap.add_argument("--mic-gain", type=float, default=-15, help="this computer's mic, dB")
     ap.add_argument("--power", type=int, default=20, help="starting TX power, dBm at the antenna")
     ap.add_argument("--ant", type=int, choices=(0, 1), help="ANT_SEL level")
     ap.add_argument("--sweep", help="TX powers to step through, e.g. 3,8,20")

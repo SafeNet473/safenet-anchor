@@ -12,6 +12,10 @@ straight to a laptop. `bt40_call.py` stands in for the ESP32, mesh, root and Pi.
 - Erasing a core clears UICR: write APPROTECT (and SECUREAPPROTECT) back to 0x50FA50FA before a
   reset, or the chip locks.
 
+- Loud static = this computer's mic. Its rumble came out of the wearable's speaker and back through
+  the wearable's mic (2026-12-21: -9 dBFS, now -50). The script high-passes the mic at 150 Hz and
+  takes 15 dB off (`--mic-gain`); `--mute` sends silence, to tell which side a noise comes from.
+
 ## Power
 20 dBm at the antenna is Fanstel's FCC setting (SoC 0 dBm + 20 dB); the firmware won't go above it.
 +3 dBm is what a bare nRF5340 reaches, +8 dBm what the Argon anchors used. The nRF21540 has no
@@ -30,5 +34,7 @@ Which ANT_SEL level is the u.FL is not known yet. Same day, call with wearable 9
 +3 / +8 / +20 dBm. Too close and too short to compare: do it at range.
 
 ## Open
-Once, the anchor stopped sending on the UART until a debugger reset it. Not reproduced; the log
-backend was in blocking mode then and now drops instead, which may or may not have been the cause.
+Twice the anchor stopped sending on the UART and started again when the debugger connected. The
+second time the chip had just booted from a pin reset with its RAM contents gone, so it had been
+off or held in reset, not crashed. Cause unknown; the DK was attached both times. Next step: run
+with the debug cable unplugged.
